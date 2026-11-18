@@ -1,4 +1,4 @@
-from datetime import date
+from datetime import date, timedelta
 from decimal import Decimal
 
 from django import forms
@@ -311,15 +311,35 @@ class EmiPaymentForm(forms.Form):
 
 
 class BudgetForm(forms.ModelForm):
+    """
+    One budget for one category over a week, a month or a year.
+    Weekly budgets take any date in the week and store that week's Monday.
+    """
+
+    period = forms.ChoiceField(
+        choices=Budget.PERIOD_CHOICES,
+        initial=Budget.MONTHLY,
+        required=False,  # missing means Monthly, as every budget was before periods existed
+        widget=forms.RadioSelect,
+        label="Budget period",
+    )
     month = forms.TypedChoiceField(
         coerce=int,
         choices=MONTH_CHOICES,
+        required=False,
+        empty_value=None,
         widget=forms.Select(attrs={"class": "form-select"}),
+    )
+    week_of = forms.DateField(
+        required=False,
+        label="Week",
+        help_text="Pick any day; the budget covers that Monday-to-Sunday week.",
+        widget=forms.DateInput(attrs={"class": "form-control", "type": "date"}),
     )
 
     class Meta:
         model = Budget
-        fields = ["year", "month", "category", "amount", "notes"]
+        fields = ["period", "year", "month", "category", "amount", "notes"]
         widgets = {
             "year": forms.NumberInput(attrs={"class": "form-control", "min": "2000"}),
             "category": forms.Select(attrs={"class": "form-select"}),
@@ -329,23 +349,59 @@ class BudgetForm(forms.ModelForm):
 
     def __init__(self, *args, **kwargs):
         super().__init__(*args, **kwargs)
+        self.fields["year"].required = False
         self.fields["category"].queryset = Category.objects.filter(
             category_type=Category.EXPENSE, is_active=True
         )
-        if self.instance and self.instance.pk and self.instance.category_id:
-            self.fields["category"].queryset |= Category.objects.filter(pk=self.instance.category_id)
+        if self.instance and self.instance.pk:
+            if self.instance.category_id:
+                self.fields["category"].queryset |= Category.objects.filter(pk=self.instance.category_id)
+            if self.instance.week_start:
+                self.initial.setdefault("week_of", self.instance.week_start)
 
     def clean(self):
         cleaned = super().clean()
-        year = cleaned.get("year")
-        month = cleaned.get("month")
+        period = cleaned.get("period") or Budget.MONTHLY
+        cleaned["period"] = period
         category = cleaned.get("category")
-        if year and month and category:
-            qs = Budget.objects.filter(year=year, month=month, category=category)
+        lookup = None
+        if period == Budget.WEEKLY:
+            day = cleaned.get("week_of")
+            if not day:
+                self.add_error("week_of", "Choose the week for a weekly budget.")
+                return cleaned
+            monday = day - timedelta(days=day.weekday())
+            self.instance.week_start = monday
+            cleaned["year"] = monday.year
+            cleaned["month"] = None
+            lookup = {"week_start": monday}
+            taken = f"the week of {monday:%d %b %Y}"
+        elif period == Budget.MONTHLY:
+            if not cleaned.get("year"):
+                self.add_error("year", "Enter the year.")
+            if not cleaned.get("month"):
+                self.add_error("month", "Choose a month for a monthly budget.")
+            if self.errors:
+                return cleaned
+            self.instance.week_start = None
+            lookup = {"year": cleaned["year"], "month": cleaned["month"]}
+            taken = "the selected month"
+        elif period == Budget.YEARLY:
+            if not cleaned.get("year"):
+                self.add_error("year", "Enter the year.")
+                return cleaned
+            self.instance.week_start = None
+            cleaned["month"] = None
+            lookup = {"year": cleaned["year"]}
+            taken = "the selected year"
+        if lookup and category:
+            qs = Budget.objects.filter(period=period, category=category, **lookup)
             if self.instance.pk:
                 qs = qs.exclude(pk=self.instance.pk)
             if qs.exists():
-                raise ValidationError("A budget for this category already exists for the selected month.")
+                raise ValidationError(
+                    f"A {dict(Budget.PERIOD_CHOICES)[period].lower()} budget for this category already exists for {taken}."
+                )
         return cleaned
 
 

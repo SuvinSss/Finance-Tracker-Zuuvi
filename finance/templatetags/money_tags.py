@@ -4,6 +4,10 @@ from django import template
 
 from finance.money import format_inr
 from finance.services import (
+    COMPARE_NEAR,
+    COMPARE_NOT_SET,
+    COMPARE_OVER,
+    COMPARE_WITHIN,
     CARD_NO_DUES,
     LIMIT_NEAR,
     LIMIT_OK,
@@ -28,6 +32,33 @@ register = template.Library()
 @register.filter
 def inr(value):
     return format_inr(value)
+
+
+_COMPARE_CLASSES = {
+    COMPARE_WITHIN: ("pill pill-success", "bar-success"),
+    COMPARE_NEAR: ("pill pill-warning", "bar-warning"),
+    COMPARE_OVER: ("pill pill-danger", "bar-danger"),
+    COMPARE_NOT_SET: ("pill pill-muted", "bar-muted"),
+}
+
+
+@register.filter
+def compare_badge(status):
+    """Dashboard comparison status: green / amber / red / grey."""
+    return _COMPARE_CLASSES.get(status, _COMPARE_CLASSES[COMPARE_NOT_SET])[0]
+
+
+@register.filter
+def compare_bar(status):
+    return _COMPARE_CLASSES.get(status, _COMPARE_CLASSES[COMPARE_NOT_SET])[1]
+
+
+@register.filter
+def absval(value):
+    try:
+        return abs(value)
+    except TypeError:
+        return value
 
 
 @register.filter

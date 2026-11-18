@@ -2,12 +2,14 @@
 {% load money_tags %}
 
 {% block title %}Dashboard{% endblock %}
+{# The dashboard has its own period selector, so the top-bar month picker is hidden here. #}
+{% block period %}{% endblock %}
 
 {% block page_header %}
 <div class="page-header">
   <div>
     <h1 class="page-title">{{ greeting }}, {{ request.user.first_name|default:request.user.get_username }}!</h1>
-    <div class="page-subtitle">Here's your business finance overview for {{ summary.month_label }}.</div>
+    <div class="page-subtitle">Business finance overview · {{ selected.label }}</div>
   </div>
   <div class="page-actions">
     <a class="btn btn-outline-secondary" href="{% url 'finance:reports' %}"><i data-lucide="bar-chart-3"></i> Reports</a>
@@ -17,15 +19,46 @@
 {% endblock %}
 
 {% block content %}
+{# ---------- Period selector ---------- #}
+<div class="period-bar z-card mb-3">
+  <nav class="z-tabs" aria-label="Dashboard period">
+    {% for value, label in range_choices %}
+      {% if value == "custom" %}
+        <button class="nav-link {% if selected.kind == 'custom' %}active{% endif %}" type="button" data-bs-toggle="collapse" data-bs-target="#customRange" aria-expanded="{% if selected.kind == 'custom' or selected.error %}true{% else %}false{% endif %}" aria-controls="customRange"><i data-lucide="calendar-range"></i> {{ label }}</button>
+      {% else %}
+        <a class="nav-link {% if selected.kind == value %}active{% endif %}" href="?range={{ value }}" {% if selected.kind == value %}aria-current="page"{% endif %}>{{ label }}</a>
+      {% endif %}
+    {% endfor %}
+  </nav>
+  <form class="collapse custom-range {% if selected.kind == 'custom' or selected.error %}show{% endif %}" id="customRange" method="get">
+    <input type="hidden" name="range" value="custom">
+    <div class="d-flex flex-wrap align-items-end gap-2">
+      <div>
+        <label class="form-label small mb-1" for="range-start">From</label>
+        <input class="form-control form-control-sm" type="date" id="range-start" name="start" value="{% if selected.kind == 'custom' %}{{ selected.start|date:'Y-m-d' }}{% else %}{{ request.GET.start }}{% endif %}" required>
+      </div>
+      <div>
+        <label class="form-label small mb-1" for="range-end">To</label>
+        <input class="form-control form-control-sm" type="date" id="range-end" name="end" value="{% if selected.kind == 'custom' %}{{ selected.end|date:'Y-m-d' }}{% else %}{{ request.GET.end }}{% endif %}" required>
+      </div>
+      <button class="btn btn-sm btn-primary" type="submit">Apply</button>
+      <span class="small text-secondary">Both dates are included.</span>
+    </div>
+  </form>
+</div>
+{% if selected.error %}
+<div class="alert alert-warning"><i data-lucide="triangle-alert"></i><div>{{ selected.error }} Showing this month instead.</div></div>
+{% endif %}
+
 {# ---------- Headline figures ---------- #}
 <div class="row g-3 mb-3">
   <div class="col-sm-6 col-xl-3">
     <div class="stat-card">
       <span class="icon-chip chip-blue"><i data-lucide="wallet"></i></span>
       <div class="stat-body">
-        <div class="stat-label">Total Balance <i data-lucide="info" data-bs-toggle="tooltip" title="Current balance of all active bank and cash accounts. Not tied to the selected month."></i></div>
-        <div class="stat-value">{{ summary.total_account_balance|inr_whole }}</div>
-        <div class="stat-foot">Across {{ accounts|length }} active account{{ accounts|length|pluralize }}</div>
+        <div class="stat-label">Total Account Balance <i data-lucide="info" data-bs-toggle="tooltip" title="Current balance of all active bank and cash accounts. It does not change with the selected period."></i></div>
+        <div class="stat-value">{{ total_account_balance|inr_whole }}</div>
+        <div class="stat-foot">Current · {{ accounts|length }} active account{{ accounts|length|pluralize }}</div>
       </div>
     </div>
   </div>
@@ -33,131 +66,127 @@
     <div class="stat-card">
       <span class="icon-chip chip-green"><i data-lucide="arrow-down"></i></span>
       <div class="stat-body">
-        <div class="stat-label">Monthly Income <i data-lucide="info" data-bs-toggle="tooltip" title="Credits in income categories for {{ summary.month_label }}. Internal transfers are excluded."></i></div>
-        <div class="stat-value">{{ summary.total_income|inr_whole }}</div>
+        <div class="stat-label">Total Income <i data-lucide="info" data-bs-toggle="tooltip" title="Credits in income categories for the selected period. Internal transfers are excluded."></i></div>
+        <div class="stat-value">{{ totals.income|inr_whole }}</div>
         <div class="stat-foot">
           {% if changes.income is not None %}
-            <span class="delta {% if changes.income >= 0 %}up{% else %}down{% endif %}"><i data-lucide="{% if changes.income >= 0 %}arrow-up{% else %}arrow-down{% endif %}"></i>{{ changes.income|floatformat:"-1" }}%</span> vs {{ prev_month_label }}
-          {% else %}{{ summary.month_label }}{% endif %}
+            <span class="delta {% if changes.income >= 0 %}up{% else %}down{% endif %}"><i data-lucide="{% if changes.income >= 0 %}arrow-up{% else %}arrow-down{% endif %}"></i>{{ changes.income|floatformat:"-1" }}%</span> vs {{ previous_label }}
+          {% else %}{{ selected.label }}{% endif %}
         </div>
       </div>
-      <canvas class="spark" data-spark="income" aria-hidden="true"></canvas>
     </div>
   </div>
   <div class="col-sm-6 col-xl-3">
     <div class="stat-card">
       <span class="icon-chip chip-red"><i data-lucide="arrow-up"></i></span>
       <div class="stat-body">
-        <div class="stat-label">Monthly Expenses <i data-lucide="info" data-bs-toggle="tooltip" title="Debits in expense categories for {{ summary.month_label }}. Internal transfers are excluded."></i></div>
-        <div class="stat-value">{{ summary.total_expenses|inr_whole }}</div>
+        <div class="stat-label">Total Expenses <i data-lucide="info" data-bs-toggle="tooltip" title="Debits in expense categories for the selected period. Internal transfers are excluded."></i></div>
+        <div class="stat-value">{{ totals.expenses|inr_whole }}</div>
         <div class="stat-foot">
           {% if changes.expenses is not None %}
             {# Spending going down is good news, so it is shown in green. #}
-            <span class="delta {% if changes.expenses <= 0 %}up{% else %}down{% endif %}"><i data-lucide="{% if changes.expenses >= 0 %}arrow-up{% else %}arrow-down{% endif %}"></i>{{ changes.expenses|floatformat:"-1" }}%</span> vs {{ prev_month_label }}
-          {% else %}{{ summary.month_label }}{% endif %}
+            <span class="delta {% if changes.expenses <= 0 %}up{% else %}down{% endif %}"><i data-lucide="{% if changes.expenses >= 0 %}arrow-up{% else %}arrow-down{% endif %}"></i>{{ changes.expenses|floatformat:"-1" }}%</span> vs {{ previous_label }}
+          {% else %}{{ selected.label }}{% endif %}
         </div>
       </div>
-      <canvas class="spark" data-spark="expenses" aria-hidden="true"></canvas>
     </div>
   </div>
   <div class="col-sm-6 col-xl-3">
     <div class="stat-card">
-      <span class="icon-chip {% if summary.net_cash_flow < 0 %}chip-soft-red{% else %}chip-soft-green{% endif %}"><i data-lucide="activity"></i></span>
+      <span class="icon-chip {% if totals.net_cash_flow < 0 %}chip-soft-red{% else %}chip-soft-green{% endif %}"><i data-lucide="activity"></i></span>
       <div class="stat-body">
         <div class="stat-label">Net Cash Flow</div>
-        <div class="stat-value {% if summary.net_cash_flow < 0 %}amt-out{% endif %}">{{ summary.net_cash_flow|inr_whole }}</div>
+        <div class="stat-value {% if totals.net_cash_flow < 0 %}amt-out{% endif %}">{{ totals.net_cash_flow|inr_whole }}</div>
         <div class="stat-foot">
           {% if changes.net is not None %}
-            <span class="delta {% if changes.net >= 0 %}up{% else %}down{% endif %}"><i data-lucide="{% if changes.net >= 0 %}arrow-up{% else %}arrow-down{% endif %}"></i>{{ changes.net|floatformat:"-1" }}%</span> vs {{ prev_month_label }}
+            <span class="delta {% if changes.net >= 0 %}up{% else %}down{% endif %}"><i data-lucide="{% if changes.net >= 0 %}arrow-up{% else %}arrow-down{% endif %}"></i>{{ changes.net|floatformat:"-1" }}%</span> vs {{ previous_label }}
           {% else %}Income − expenses{% endif %}
         </div>
       </div>
-      <canvas class="spark" data-spark="net" aria-hidden="true"></canvas>
     </div>
   </div>
 </div>
 
-{% if bva.warnings %}
-<div class="alert alert-warning">
-  <i data-lucide="triangle-alert"></i>
-  <div>
-    <strong>Budget warnings:</strong>
-    {% for row in bva.warnings %}
-      {{ row.category }} is {{ row.status|lower }} ({{ row.utilization }}%).{% if not forloop.last %} {% endif %}
-    {% endfor %}
+{# ---------- Budget overview (replaces the Cash Flow Trend chart) ---------- #}
+<section class="z-card mb-3" aria-labelledby="budget-overview-title">
+  <div class="z-card-header">
+    <h2 class="section-title" id="budget-overview-title"><i data-lucide="pie-chart"></i> Budget Overview</h2>
+    <a class="btn btn-sm btn-ghost" href="{% url 'finance:budget_list' %}">View All Budgets <i data-lucide="arrow-right"></i></a>
   </div>
-</div>
-{% endif %}
 
-{# ---------- Trend + budget ---------- #}
-<div class="row g-3 mb-3">
-  <div class="col-xxl-6">
-    <section class="z-card h-100 d-flex flex-column">
-      <div class="z-card-header">
-        <h2 class="section-title"><i data-lucide="bar-chart-3"></i> Cash Flow Trend</h2>
-        <div class="d-flex gap-3">
-          <span class="legend-dot" style="--dot: var(--z-blue)">Income</span>
-          <span class="legend-dot" style="--dot: var(--z-violet)">Expenses</span>
-          <span class="small text-secondary">Last 6 months</span>
+  {% if comparison.view_period %}
+    <div class="z-card-body pb-2">
+      <div class="budget-summary">
+        <div class="bs-item">
+          <div class="eyebrow">Applied budget</div>
+          <div class="amount-lg">{% if comparison.has_budgets %}{{ comparison.applied_total|inr_whole }}{% else %}—{% endif %}</div>
+          <div class="small text-secondary">{% for label, count in comparison.mix %}{{ count }} {{ label|lower }}{% if not forloop.last %} + {% endif %}{% empty %}No budget applies{% endfor %}</div>
+        </div>
+        <div class="bs-item">
+          <div class="eyebrow">Actual expenses</div>
+          <div class="amount-lg">{{ comparison.budgeted_actual|inr_whole }}</div>
+          <div class="small text-secondary">In budgeted categories</div>
+        </div>
+        <div class="bs-item">
+          <div class="eyebrow">{% if comparison.difference < 0 %}Over budget by{% else %}Difference{% endif %}</div>
+          <div class="amount-lg {% if comparison.difference < 0 %}amt-out{% elif comparison.has_budgets %}amt-in{% endif %}">{% if comparison.has_budgets %}{{ comparison.difference|absval|inr_whole }}{% else %}—{% endif %}</div>
+          <div class="small text-secondary">{% if comparison.has_budgets %}{% if comparison.difference < 0 %}Actual is above the applied budget{% else %}Below the applied budget{% endif %}{% else %}&nbsp;{% endif %}</div>
+        </div>
+        <div class="bs-item">
+          <div class="eyebrow">Utilisation</div>
+          {% if comparison.pct is not None %}
+            <div class="amount-lg">{{ comparison.pct|pct0 }}%</div>
+            <div class="budget-bar lg {{ comparison.status|compare_bar }}" role="progressbar" aria-valuenow="{{ comparison.pct|pct0 }}" aria-valuemin="0" aria-valuemax="100" aria-label="Overall budget used"><span style="width: {{ comparison.pct|bar_width }}%"></span></div>
+          {% else %}
+            <div class="amount-lg text-secondary">—</div>
+            <div class="small text-secondary">Budget not set</div>
+          {% endif %}
         </div>
       </div>
-      <div class="z-card-body flex-grow-1 d-flex flex-column">
-        <div class="chart-box flex-grow-1"><canvas id="trendChart" aria-label="Income and expenses for the last six months" role="img"></canvas></div>
+      <div class="d-flex flex-wrap gap-2 align-items-center small text-secondary mt-3">
+        {% if comparison.over_count %}<span class="pill pill-danger">{{ comparison.over_count }} over budget</span>{% endif %}
+        {% if comparison.near_count %}<span class="pill pill-warning">{{ comparison.near_count }} near limit</span>{% endif %}
+        <span>Each category is compared with one budget: the {{ comparison.view_period }} budget if set, otherwise a longer one. Budgets are never converted or added together.</span>
       </div>
-    </section>
-  </div>
-  <div class="col-xxl-6">
-    <section class="z-card h-100 d-flex flex-column">
-      <div class="z-card-header">
-        <h2 class="section-title"><i data-lucide="pie-chart"></i> Budget Overview</h2>
-        <a class="btn btn-sm btn-ghost" href="{% url 'finance:budget_list' %}">Manage <i data-lucide="arrow-right"></i></a>
-      </div>
-      <div class="z-card-body flex-grow-1">
-        {% for row in bva.rows %}
-        <div class="budget-row">
-          <div class="cat"><span class="icon-chip sm chip-soft-navy"><i data-lucide="{{ row.category|category_icon }}"></i></span><span>{{ row.category }}</span></div>
-          <div class="bar-col">
-            <div class="figs"><strong>{{ row.actual|inr_whole }}</strong> / {{ row.budget|inr_whole }}</div>
-            <div class="budget-bar {{ row.status|budget_bar }}" role="progressbar" aria-valuenow="{{ row.utilization|pct0 }}" aria-valuemin="0" aria-valuemax="100" aria-label="{{ row.category }} budget used"><span style="width: {{ row.utilization|bar_width }}%"></span></div>
-          </div>
-          <div class="pct">{{ row.utilization|pct0 }}%</div>
-          <div class="st"><span class="{{ row.status|status_badge }}">{{ row.status }}</span></div>
-        </div>
-        {% empty %}
+    </div>
+
+    <div class="z-card-body pt-0">
+      {% for row in comparison_rows %}
+        {% include "includes/budget_compare_row.html" %}
+      {% empty %}
         <div class="empty-state">
           <div class="es-icon"><i data-lucide="pie-chart"></i></div>
-          <h3>No budgets for {{ summary.month_label }}</h3>
-          <p>Set a monthly amount per expense category to track spending.</p>
+          <h3>No expenses or budgets for {{ selected.label|lower }}</h3>
+          <p>Add a weekly, monthly or yearly budget to compare spending against it.</p>
           <a class="btn btn-sm btn-primary" href="{% url 'finance:budget_create' %}"><i data-lucide="plus"></i> Add budget</a>
         </div>
-        {% endfor %}
-        {% for row in bva.unbudgeted %}
-        <div class="budget-row">
-          <div class="cat"><span class="icon-chip sm chip-soft-amber"><i data-lucide="{{ row.category|category_icon }}"></i></span><span>{{ row.category }}</span></div>
-          <div class="bar-col">
-            <div class="figs"><strong>{{ row.actual|inr_whole }}</strong> spent · no budget set</div>
-            <div class="budget-bar bar-muted"><span style="width: 100%"></span></div>
-          </div>
-          <div class="pct">—</div>
-          <div class="st"><span class="{{ row.status|status_badge }}">{{ row.status }}</span></div>
-        </div>
-        {% endfor %}
+      {% endfor %}
+    </div>
+    <div class="z-card-footer">
+      <span class="small text-secondary">
+        {% if comparison.unbudgeted_actual %}Spending without a budget: <strong class="text-body tabular">{{ comparison.unbudgeted_actual|inr }}</strong>{% else %}All spending in this period has a budget.{% endif %}
+        {% if comparison.rows|length > comparison_rows|length %} · showing the {{ comparison_rows|length }} most important of {{ comparison.rows|length }} categories{% endif %}
+      </span>
+      <a class="btn btn-sm btn-outline-primary" href="{% url 'finance:budget_list' %}">View All Budgets</a>
+    </div>
+  {% else %}
+    {# All Time: there is no lifetime budget, so only actual spending is shown. #}
+    <div class="z-card-body">
+      <div class="note-callout mb-3"><i data-lucide="info"></i><span>Budgets are set per week, month or year, so they are not combined for All Time. Below is actual spending by category since the first recorded transaction.</span></div>
+      {% for row in comparison_rows %}
+      <div class="kv-row">
+        <span class="d-inline-flex align-items-center gap-2"><span class="icon-chip sm chip-soft-navy"><i data-lucide="{{ row.category|category_icon }}"></i></span><span class="fw-semibold">{{ row.category }}</span></span>
+        <strong class="tabular amt-out">{{ row.actual|inr }}</strong>
       </div>
-      {% if bva.rows %}
-      <div class="z-card-footer">
-        <div>
-          <strong>Total Budget</strong>
-          <span class="small text-secondary ms-1">{% if budget_used_pct is not None %}{{ budget_used_pct }}% used{% endif %}</span>
-        </div>
-        <div class="text-end">
-          <strong class="tabular">{{ bva.total_budget|inr_whole }}</strong>
-          <div class="small {% if bva.remaining_budget < 0 %}amt-out{% else %}text-secondary{% endif %}">Remaining {{ bva.remaining_budget|inr_whole }}</div>
-        </div>
-      </div>
+      {% empty %}
+      <div class="empty-state"><div class="es-icon"><i data-lucide="receipt"></i></div><p class="mb-0">No expenses recorded yet.</p></div>
+      {% endfor %}
+      {% if comparison.rows %}
+      <div class="kv-row"><span class="text-secondary">Total expenses</span><strong class="tabular">{{ comparison.total_actual|inr }}</strong></div>
       {% endif %}
-    </section>
-  </div>
-</div>
+    </div>
+  {% endif %}
+</section>
 
 {# ---------- Transactions, accounts, quick actions ---------- #}
 <div class="row g-3 mb-3">
@@ -165,7 +194,7 @@
     <section class="z-card h-100">
       <div class="z-card-header">
         <h2 class="section-title"><i data-lucide="list"></i> Recent Transactions</h2>
-        <a class="btn btn-sm btn-ghost" href="{% url 'finance:transaction_list' %}?all=1">View All <i data-lucide="arrow-right"></i></a>
+        <a class="btn btn-sm btn-ghost" href="{{ transactions_url }}">View All <i data-lucide="arrow-right"></i></a>
       </div>
       <div class="table-responsive table-to-cards">
         <table class="table table-flush align-middle">
@@ -181,13 +210,13 @@
               <td class="text-end text-nowrap">{% include "includes/txn_amount.html" %}</td>
             </tr>
             {% empty %}
-            <tr><td colspan="4"><div class="empty-state py-3"><div class="es-icon"><i data-lucide="receipt"></i></div><p class="mb-0">No transactions yet.</p></div></td></tr>
+            <tr><td colspan="4"><div class="empty-state py-3"><div class="es-icon"><i data-lucide="receipt"></i></div><p class="mb-0">No transactions in this period.</p></div></td></tr>
             {% endfor %}
           </tbody>
         </table>
       </div>
       <div class="txn-cards">
-        {% for txn in recent %}{% include "includes/txn_card.html" %}{% empty %}<div class="empty-state py-3"><p class="mb-0">No transactions yet.</p></div>{% endfor %}
+        {% for txn in recent %}{% include "includes/txn_card.html" %}{% empty %}<div class="empty-state py-3"><p class="mb-0">No transactions in this period.</p></div>{% endfor %}
       </div>
     </section>
   </div>
@@ -232,6 +261,7 @@
         <a class="quick-action qa-green" href="{% url 'finance:transaction_create' %}?entry_type=credit"><i data-lucide="plus"></i> Add Income <i data-lucide="trending-up" class="qa-end"></i></a>
         <a class="quick-action qa-navy" href="{% url 'finance:transaction_create' %}?entry_type=debit"><i data-lucide="plus"></i> Add Expense <i data-lucide="trending-down" class="qa-end"></i></a>
         <a class="quick-action qa-outline" href="{% url 'finance:transfer_create' %}"><i data-lucide="arrow-left-right"></i> Transfer Money</a>
+        <a class="quick-action qa-outline" href="{% url 'finance:budget_create' %}"><i data-lucide="target"></i> Add Budget</a>
         <a class="quick-action qa-outline" href="{% url 'finance:reports' %}"><i data-lucide="bar-chart-3"></i> View Reports</a>
       </div>
     </section>
@@ -268,7 +298,7 @@
             {% if not row.payment %}<a class="btn btn-sm btn-outline-primary" href="{% url 'finance:emi_pay' row.loan.pk %}?month={{ row.emi_month|date:'Y-m' }}">Pay</a>{% endif %}
           </div>
           {% endif %}{% endfor %}
-          {% if not emi.overdue and not emi.due_this_month %}<p class="text-secondary mb-2">No EMIs due in {{ summary.month_label }}.</p>{% endif %}
+          {% if not emi.overdue and not emi.due_this_month %}<p class="text-secondary mb-2">No EMIs due in {{ reference_month_label }}.</p>{% endif %}
           <div class="d-flex justify-content-between pt-2 mt-1 border-top">
             <span class="text-secondary">Total remaining EMIs</span><strong class="tabular">{{ emi.total_outstanding|inr }}</strong>
           </div>
@@ -282,48 +312,18 @@
     <section class="z-card h-100">
       <div class="z-card-header">
         <h2 class="section-title"><i data-lucide="calculator"></i> Next-month run cost</h2>
+        <span class="small text-secondary">Based on {{ reference_month_label }}</span>
       </div>
       <div class="z-card-body">
         <div class="amount-lg mb-1">{{ estimate.needed|inr }}</div>
-        <p class="small text-secondary">Based on this month's expense budget, or actual expenses if no budget is set.</p>
+        <p class="small text-secondary">Based on {{ reference_month_label }}'s monthly expense budget, or actual expenses if no monthly budget is set.</p>
         <div class="kv-row"><span class="text-secondary">Cash on hand</span><strong class="tabular">{{ estimate.cash_on_hand|inr }}</strong></div>
-        <div class="kv-row"><span class="text-secondary">Expense budget ({{ summary.month_label }})</span><strong class="tabular">{{ summary.total_expense_budget|inr }}</strong></div>
-        <div class="kv-row"><span class="text-secondary">Remaining expense budget</span><strong class="tabular {% if summary.remaining_expense_budget < 0 %}amt-out{% endif %}">{{ summary.remaining_expense_budget|inr }}</strong></div>
+        <div class="kv-row"><span class="text-secondary">Monthly expense budget ({{ reference_month_label }})</span><strong class="tabular">{{ ref_bva.total_budget|inr }}</strong></div>
+        <div class="kv-row"><span class="text-secondary">Remaining monthly budget</span><strong class="tabular {% if ref_bva.remaining_budget < 0 %}amt-out{% endif %}">{{ ref_bva.remaining_budget|inr }}</strong></div>
         {% if estimate.shortfall %}<div class="kv-row"><span class="amt-out">Shortfall</span><strong class="amt-out tabular">{{ estimate.shortfall|inr }}</strong></div>{% endif %}
         <div class="note-callout mt-3"><i data-lucide="info"></i><span>Remaining budget is not the same as cash in the bank.</span></div>
       </div>
     </section>
   </div>
 </div>
-{{ trend|json_script:"trend-data" }}
-{% endblock %}
-
-{% block extra_js %}
-<script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.1/dist/chart.umd.min.js"></script>
-{% include "includes/chart_helpers.html" %}
-<script>
-  (function () {
-    var trend = JSON.parse(document.getElementById("trend-data").textContent);
-    var labels = trend.map(function (r) { return r.label; });
-    var ctx = document.getElementById("trendChart");
-    if (ctx && window.Chart) {
-      var g = ctx.getContext("2d");
-      var fill = g.createLinearGradient(0, 0, 0, 280);
-      fill.addColorStop(0, "rgba(36,107,206,0.18)");
-      fill.addColorStop(1, "rgba(36,107,206,0)");
-      new Chart(ctx, {
-        type: "line",
-        data: {
-          labels: labels,
-          datasets: [
-            { label: "Income", data: trend.map(function (r) { return r.income; }), borderColor: "#246BCE", backgroundColor: fill, fill: true, tension: 0.35, pointRadius: 4, pointBackgroundColor: "#246BCE", pointBorderColor: "#fff", pointBorderWidth: 2, borderWidth: 2.5 },
-            { label: "Expenses", data: trend.map(function (r) { return r.expenses; }), borderColor: "#6D4FD8", backgroundColor: "rgba(109,79,216,0.06)", fill: true, tension: 0.35, pointRadius: 4, pointBackgroundColor: "#6D4FD8", pointBorderColor: "#fff", pointBorderWidth: 2, borderWidth: 2.5 }
-          ]
-        },
-        options: ZuuviCharts.lineOptions()
-      });
-    }
-    ZuuviCharts.sparklines(trend);
-  })();
-</script>
 {% endblock %}

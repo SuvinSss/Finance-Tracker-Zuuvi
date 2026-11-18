@@ -49,8 +49,8 @@ class LoanAdmin(admin.ModelAdmin):
 
 @admin.register(Budget)
 class BudgetAdmin(admin.ModelAdmin):
-    list_display = ("year", "month", "category", "amount")
-    list_filter = ("year", "month")
+    list_display = ("period", "year", "month", "week_start", "category", "amount")
+    list_filter = ("period", "year", "month")
 
 
 @admin.register(PersonalCategory)

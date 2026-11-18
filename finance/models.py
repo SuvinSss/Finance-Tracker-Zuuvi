@@ -1,5 +1,5 @@
 import calendar
-from datetime import date
+from datetime import date, timedelta
 from decimal import Decimal
 
 from django.core.exceptions import ValidationError
@@ -711,8 +711,28 @@ class PersonalDebtPayment(models.Model):
 
 
 class Budget(models.Model):
+    """
+    A planned amount for one expense category over one week, month or year.
+
+    - Monthly: `year` + `month`.
+    - Weekly: `week_start` (a Monday); `year` is that Monday's year, `month` is empty.
+    - Yearly: `year`; `month` is empty.
+    Budgets of different periods are independent: they are never converted, pro-rated or summed.
+    """
+
+    WEEKLY = "weekly"
+    MONTHLY = "monthly"
+    YEARLY = "yearly"
+    PERIOD_CHOICES = [
+        (WEEKLY, "Weekly"),
+        (MONTHLY, "Monthly"),
+        (YEARLY, "Yearly"),
+    ]
+
+    period = models.CharField(max_length=10, choices=PERIOD_CHOICES, default=MONTHLY)
     year = models.PositiveIntegerField()
-    month = models.PositiveSmallIntegerField()
+    month = models.PositiveSmallIntegerField(null=True, blank=True)
+    week_start = models.DateField(null=True, blank=True, help_text="Monday of the budgeted week.")
     category = models.ForeignKey(
         Category,
         on_delete=models.PROTECT,
@@ -730,19 +750,74 @@ class Budget(models.Model):
         ordering = ["category__name"]
         constraints = [
             models.UniqueConstraint(
-                fields=["year", "month", "category"],
-                name="unique_budget_year_month_category",
+                fields=["category", "year", "month"],
+                condition=Q(period="monthly"),
+                name="unique_monthly_budget",
             ),
-            models.CheckConstraint(condition=Q(month__gte=1, month__lte=12), name="budget_month_valid"),
+            models.UniqueConstraint(
+                fields=["category", "week_start"],
+                condition=Q(period="weekly"),
+                name="unique_weekly_budget",
+            ),
+            models.UniqueConstraint(
+                fields=["category", "year"],
+                condition=Q(period="yearly"),
+                name="unique_yearly_budget",
+            ),
+            models.CheckConstraint(
+                condition=Q(month__isnull=True) | Q(month__gte=1, month__lte=12),
+                name="budget_month_valid",
+            ),
+            models.CheckConstraint(
+                condition=(
+                    Q(period="monthly", month__isnull=False, week_start__isnull=True)
+                    | Q(period="weekly", month__isnull=True, week_start__isnull=False)
+                    | Q(period="yearly", month__isnull=True, week_start__isnull=True)
+                ),
+                name="budget_period_fields_consistent",
+            ),
             models.CheckConstraint(condition=Q(amount__gt=0), name="budget_amount_positive"),
         ]
 
     def __str__(self):
-        return f"{self.year}-{self.month:02d} {self.category} {self.amount}"
+        return f"{self.period_label()} {self.category} {self.amount}"
+
+    def period_bounds(self) -> tuple[date, date]:
+        """First and last day this budget covers (inclusive)."""
+        if self.period == self.WEEKLY:
+            return self.week_start, self.week_start + timedelta(days=6)
+        if self.period == self.YEARLY:
+            return date(self.year, 1, 1), date(self.year, 12, 31)
+        last = calendar.monthrange(self.year, self.month)[1]
+        return date(self.year, self.month, 1), date(self.year, self.month, last)
+
+    def period_label(self) -> str:
+        if self.period == self.WEEKLY and self.week_start:
+            end = self.week_start + timedelta(days=6)
+            return f"Week of {self.week_start:%d %b} – {end:%d %b %Y}"
+        if self.period == self.YEARLY:
+            return str(self.year)
+        if self.month:
+            return f"{calendar.month_abbr[self.month]} {self.year}"
+        return str(self.year)
 
     def clean(self):
-        if self.month and not 1 <= self.month <= 12:
-            raise ValidationError({"month": "Month must be between 1 and 12."})
+        if self.period == self.MONTHLY:
+            if not self.month:
+                raise ValidationError({"month": "Choose a month for a monthly budget."})
+            if not 1 <= self.month <= 12:
+                raise ValidationError({"month": "Month must be between 1 and 12."})
+            self.week_start = None
+        elif self.period == self.WEEKLY:
+            if not self.week_start:
+                raise ValidationError({"week_start": "Choose the week for a weekly budget."})
+            if self.week_start.weekday() != 0:
+                raise ValidationError({"week_start": "A weekly budget must start on a Monday."})
+            self.year = self.week_start.year
+            self.month = None
+        elif self.period == self.YEARLY:
+            self.month = None
+            self.week_start = None
         if self.category_id:
             category = self.category
             if category.category_type != Category.EXPENSE:

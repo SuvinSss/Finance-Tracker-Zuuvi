@@ -1,5 +1,6 @@
 from datetime import date
 from decimal import Decimal
+from unittest import mock
 
 from django.contrib.auth.models import User
 from django.core.exceptions import ValidationError
@@ -1183,33 +1184,26 @@ class CreditCardTests(FinanceBaseTestCase):
 class RedesignedUiTests(FinanceBaseTestCase):
     """Data the redesigned pages show must come from the existing services, never be invented."""
 
-    def test_dashboard_trend_covers_six_months_and_excludes_transfers(self):
-        self.add_txn(date=date(2026, 9, 5), entry_type=Transaction.CREDIT, category=self.income_sales, amount=Decimal("1000.00"))
-        self.add_txn(date=date(2026, 10, 5), entry_type=Transaction.CREDIT, category=self.income_sales, amount=Decimal("4000.00"))
-        self.add_txn(date=date(2026, 10, 6), amount=Decimal("1500.00"))
-        create_transfer(
-            date=date(2026, 10, 8), amount=Decimal("9999.00"), source=self.sbi, destination=self.cash, description="Move"
-        )
+    def test_dashboard_has_no_cash_flow_trend_and_keeps_emi_reminders(self):
         self.login()
-        response = self.client.get(reverse("finance:dashboard"), {"year": 2026, "month": 10})
-        trend = response.context["trend"]
-        self.assertEqual([row["label"] for row in trend], ["May 26", "Jun 26", "Jul 26", "Aug 26", "Sep 26", "Oct 26"])
-        self.assertEqual(trend[-1]["income"], 4000.0)
-        self.assertEqual(trend[-1]["expenses"], 1500.0)
-        self.assertEqual(trend[-2]["income"], 1000.0)
+        response = self.client.get(reverse("finance:dashboard"))
+        self.assertNotIn("trend", response.context)
+        self.assertNotContains(response, "Cash Flow Trend")
         self.assertContains(response, "EMI reminders")
-        self.assertContains(response, 'id="trend-data"')
+        self.assertContains(response, "Budget Overview")
 
     def test_dashboard_month_comparison_only_when_previous_month_has_data(self):
         self.add_txn(date=date(2026, 10, 5), entry_type=Transaction.CREDIT, category=self.income_sales, amount=Decimal("2000.00"))
         self.login()
-        response = self.client.get(reverse("finance:dashboard"), {"year": 2026, "month": 10})
+        with mock.patch("django.utils.timezone.localdate", return_value=date(2026, 10, 20)):
+            response = self.client.get(reverse("finance:dashboard"), {"range": "month"})
         self.assertIsNone(response.context["changes"]["income"])
 
         self.add_txn(date=date(2026, 11, 5), entry_type=Transaction.CREDIT, category=self.income_sales, amount=Decimal("3000.00"))
-        response = self.client.get(reverse("finance:dashboard"), {"year": 2026, "month": 11})
+        with mock.patch("django.utils.timezone.localdate", return_value=date(2026, 11, 20)):
+            response = self.client.get(reverse("finance:dashboard"), {"range": "month"})
         self.assertEqual(response.context["changes"]["income"], 50.0)
-        self.assertIsNone(response.context["changes"]["expenses"])  # previous month had no expenses
+        self.assertIsNone(response.context["changes"]["expenses"])  # neither month had expenses
 
     def test_quick_action_preselects_transaction_type(self):
         self.login()
@@ -1257,3 +1251,341 @@ class RedesignedUiTests(FinanceBaseTestCase):
         ]:
             with self.subTest(page=name):
                 self.assertEqual(self.client.get(reverse(f"finance:{name}")).status_code, 200)
+
+
+class BudgetPeriodTests(FinanceBaseTestCase):
+    """Weekly, monthly and yearly budgets are independent records."""
+
+    def post_budget(self, **data):
+        payload = {"category": self.expense_fuel.pk, "amount": "1000.00", "notes": ""}
+        payload.update(data)
+        return self.client.post(reverse("finance:budget_create"), payload)
+
+    def test_weekly_budget_stores_the_monday_of_the_chosen_week(self):
+        self.login()
+        response = self.post_budget(period="weekly", week_of="2026-10-15")  # a Thursday
+        self.assertEqual(response.status_code, 302)
+        budget = Budget.objects.get()
+        self.assertEqual(budget.period, Budget.WEEKLY)
+        self.assertEqual(budget.week_start, date(2026, 10, 12))
+        self.assertEqual(budget.year, 2026)
+        self.assertIsNone(budget.month)
+        self.assertEqual(budget.period_bounds(), (date(2026, 10, 12), date(2026, 10, 18)))
+
+    def test_yearly_budget_has_no_month(self):
+        self.login()
+        response = self.post_budget(period="yearly", year=2026, month=5)
+        self.assertEqual(response.status_code, 302)
+        budget = Budget.objects.get()
+        self.assertEqual((budget.period, budget.year, budget.month, budget.week_start), (Budget.YEARLY, 2026, None, None))
+
+    def test_existing_monthly_form_without_period_still_creates_monthly_budget(self):
+        self.login()
+        self.post_budget(year=2026, month=10)
+        self.assertEqual(Budget.objects.get().period, Budget.MONTHLY)
+
+    def test_duplicates_rejected_per_period_but_periods_coexist(self):
+        self.login()
+        self.assertEqual(self.post_budget(period="monthly", year=2026, month=10).status_code, 302)
+        self.assertEqual(self.post_budget(period="weekly", week_of="2026-10-12").status_code, 302)
+        self.assertEqual(self.post_budget(period="yearly", year=2026).status_code, 302)
+        self.assertEqual(Budget.objects.count(), 3)
+        for data, message in [
+            ({"period": "monthly", "year": 2026, "month": 10}, "monthly budget for this category already exists"),
+            ({"period": "weekly", "week_of": "2026-10-18"}, "weekly budget for this category already exists"),
+            ({"period": "yearly", "year": 2026}, "yearly budget for this category already exists"),
+        ]:
+            with self.subTest(period=data["period"]):
+                response = self.post_budget(**data)
+                self.assertEqual(response.status_code, 200)
+                self.assertContains(response, message)
+        self.assertEqual(Budget.objects.count(), 3)
+
+    def test_weekly_budget_must_start_on_monday(self):
+        budget = Budget(period=Budget.WEEKLY, week_start=date(2026, 10, 14), year=2026, category=self.expense_fuel, amount=Decimal("100"))
+        with self.assertRaises(ValidationError):
+            budget.full_clean()
+
+    def test_database_rejects_inconsistent_period_fields(self):
+        from django.db import IntegrityError, transaction as db_transaction
+
+        with self.assertRaises(IntegrityError), db_transaction.atomic():
+            Budget.objects.create(period=Budget.YEARLY, year=2026, month=3, category=self.expense_fuel, amount=Decimal("100"))
+
+    def test_monthly_budget_vs_actual_ignores_weekly_and_yearly_budgets(self):
+        Budget.objects.create(year=2026, month=10, category=self.expense_fuel, amount=Decimal("5000"))
+        Budget.objects.create(period=Budget.WEEKLY, week_start=date(2026, 10, 12), year=2026, category=self.expense_fuel, amount=Decimal("700"))
+        Budget.objects.create(period=Budget.YEARLY, year=2026, category=self.expense_fuel, amount=Decimal("60000"))
+        self.add_txn(date=date(2026, 10, 13), amount=Decimal("1000"))
+        bva = budget_vs_actual(2026, 10)
+        self.assertEqual(len(bva["rows"]), 1)
+        self.assertEqual(bva["total_budget"], Decimal("5000.00"))
+        self.assertEqual(bva["rows"][0]["utilization"], Decimal("20.00"))
+
+    def test_budget_page_tabs_compare_each_budget_with_its_own_period(self):
+        Budget.objects.create(period=Budget.WEEKLY, week_start=date(2026, 10, 12), year=2026, category=self.expense_fuel, amount=Decimal("2000"))
+        Budget.objects.create(period=Budget.YEARLY, year=2026, category=self.expense_rent, amount=Decimal("30000"))
+        self.add_txn(date=date(2026, 10, 13), amount=Decimal("1500"))              # inside the week
+        self.add_txn(date=date(2026, 10, 20), amount=Decimal("900"))               # next week
+        self.add_txn(date=date(2026, 3, 2), category=self.expense_rent, amount=Decimal("31000"))
+        self.login()
+        weekly = self.client.get(reverse("finance:budget_list"), {"period": "weekly", "week": "2026-10-16"})
+        row = weekly.context["bva"]["rows"][0]
+        self.assertEqual((row["actual"], row["utilization"], row["status"]), (Decimal("1500.00"), Decimal("75.00"), STATUS_WITHIN))
+        yearly = self.client.get(reverse("finance:budget_list"), {"period": "yearly", "filter_year": 2026})
+        row = yearly.context["bva"]["rows"][0]
+        self.assertEqual((row["actual"], row["status"]), (Decimal("31000.00"), STATUS_OVER))
+        self.assertEqual(row["remaining"], Decimal("-1000.00"))
+
+
+class BudgetComparisonTests(FinanceBaseTestCase):
+    """Dashboard comparisons: actuals for the chosen dates vs ONE budget, never converted or summed."""
+
+    def setUp(self):
+        super().setUp()
+        self.equipment = Category.objects.create(name="Equipment", category_type=Category.EXPENSE)
+        self.today = date(2026, 10, 14)  # Wednesday; week is 12–18 Oct 2026
+
+    def compare(self, kind, start, end, **kwargs):
+        from .services import budget_comparison
+
+        return budget_comparison(kind, start, end, today=self.today, threshold=90, **kwargs)
+
+    def row(self, result, category):
+        return next(r for r in result["rows"] if r["category_id"] == category.pk)
+
+    def test_weekly_expenses_against_monthly_budget(self):
+        Budget.objects.create(year=2026, month=10, category=self.expense_fuel, amount=Decimal("12000"))
+        self.add_txn(date=date(2026, 10, 5), amount=Decimal("2000"))   # earlier week: not counted
+        self.add_txn(date=date(2026, 10, 12), amount=Decimal("1000"))  # Monday
+        self.add_txn(date=date(2026, 10, 18), amount=Decimal("2000"))  # Sunday
+        result = self.compare("week", date(2026, 10, 12), date(2026, 10, 18))
+        row = self.row(result, self.expense_fuel)
+        self.assertEqual(row["actual"], Decimal("3000.00"))
+        self.assertEqual(row["budget_amount"], Decimal("12000.00"))  # not converted to a weekly figure
+        self.assertEqual(row["budget_period"], Budget.MONTHLY)
+        self.assertTrue(row["cross_period"])
+        self.assertEqual(row["pct"], Decimal("25.00"))
+        self.assertEqual(row["difference"], Decimal("9000.00"))
+        self.assertEqual(row["status"], "Within budget")
+
+    def test_monthly_expenses_against_monthly_budget(self):
+        Budget.objects.create(year=2026, month=10, category=self.expense_fuel, amount=Decimal("12000"))
+        self.add_txn(date=date(2026, 10, 1), amount=Decimal("5000"))
+        self.add_txn(date=date(2026, 10, 31), amount=Decimal("6000"))
+        self.add_txn(date=date(2026, 11, 1), amount=Decimal("9999"))  # next month
+        row = self.row(self.compare("month", date(2026, 10, 1), date(2026, 10, 31)), self.expense_fuel)
+        self.assertEqual((row["actual"], row["pct"], row["cross_period"]), (Decimal("11000.00"), Decimal("91.67"), False))
+        self.assertEqual(row["status"], "Near limit")
+
+    def test_yearly_expenses_against_yearly_budget_over_budget_not_capped(self):
+        Budget.objects.create(period=Budget.YEARLY, year=2026, category=self.equipment, amount=Decimal("30000"))
+        self.add_txn(date=date(2026, 1, 1), category=self.equipment, amount=Decimal("20000"))
+        self.add_txn(date=date(2026, 12, 31), category=self.equipment, amount=Decimal("15000"))
+        result = self.compare("year", date(2026, 1, 1), date(2026, 12, 31))
+        row = self.row(result, self.equipment)
+        self.assertEqual(row["actual"], Decimal("35000.00"))
+        self.assertEqual(row["pct"], Decimal("116.67"))
+        self.assertEqual(row["difference"], Decimal("-5000.00"))
+        self.assertEqual(row["status"], "Over budget")
+        self.assertEqual(result["rows"][0]["category_id"], self.equipment.pk)  # over-budget first
+
+    def test_selection_prefers_matching_period_then_longer_never_shorter(self):
+        Budget.objects.create(period=Budget.WEEKLY, week_start=date(2026, 10, 12), year=2026, category=self.expense_fuel, amount=Decimal("2000"))
+        Budget.objects.create(year=2026, month=10, category=self.expense_fuel, amount=Decimal("12000"))
+        Budget.objects.create(period=Budget.YEARLY, year=2026, category=self.expense_fuel, amount=Decimal("100000"))
+        Budget.objects.create(year=2026, month=10, category=self.expense_rent, amount=Decimal("15000"))
+        self.add_txn(date=date(2026, 10, 13), amount=Decimal("500"))
+        week = self.compare("week", date(2026, 10, 12), date(2026, 10, 18))
+        self.assertEqual(self.row(week, self.expense_fuel)["budget_amount"], Decimal("2000.00"))
+        self.assertEqual(self.row(week, self.expense_rent)["budget_period"], Budget.MONTHLY)
+        month = self.compare("month", date(2026, 10, 1), date(2026, 10, 31))
+        self.assertEqual(self.row(month, self.expense_fuel)["budget_amount"], Decimal("12000.00"))
+        year = self.compare("year", date(2026, 1, 1), date(2026, 12, 31))
+        self.assertEqual(self.row(year, self.expense_fuel)["budget_amount"], Decimal("100000.00"))
+        # Rent only has a monthly budget: never summed into a yearly figure.
+        self.assertFalse(any(r["category_id"] == self.expense_rent.pk for r in year["rows"]))
+        # One budget per category, so the applied total is not a sum of fuel's three budgets.
+        self.assertEqual(week["applied_total"], Decimal("17000.00"))
+        self.assertEqual(week["mix"], [("Weekly", 1), ("Monthly", 1)])
+
+    def test_year_view_with_only_monthly_budget_shows_budget_not_set(self):
+        Budget.objects.create(year=2026, month=10, category=self.expense_fuel, amount=Decimal("12000"))
+        self.add_txn(date=date(2026, 10, 13), amount=Decimal("500"))
+        row = self.row(self.compare("year", date(2026, 1, 1), date(2026, 12, 31)), self.expense_fuel)
+        self.assertIsNone(row["budget"])
+        self.assertIsNone(row["pct"])
+        self.assertEqual(row["status"], "Budget not set")
+
+    def test_category_without_budget_and_unbudgeted_total(self):
+        self.add_txn(date=date(2026, 10, 13), category=self.expense_rent, amount=Decimal("800"))
+        result = self.compare("week", date(2026, 10, 12), date(2026, 10, 18))
+        row = self.row(result, self.expense_rent)
+        self.assertEqual((row["status"], row["pct"], row["difference"]), ("Budget not set", None, None))
+        self.assertFalse(result["has_budgets"])
+        self.assertEqual(result["unbudgeted_actual"], Decimal("800.00"))
+
+    def test_status_thresholds(self):
+        from .services import compare_status
+
+        budget = Decimal("1000")
+        self.assertEqual(compare_status(budget, Decimal("899.99"), 90)[1], "Within budget")
+        self.assertEqual(compare_status(budget, Decimal("900"), 90)[1], "Near limit")
+        self.assertEqual(compare_status(budget, Decimal("1000"), 90)[1], "Near limit")
+        self.assertEqual(compare_status(budget, Decimal("1000.01"), 90)[1], "Over budget")
+        self.assertEqual(compare_status(None, Decimal("10"), 90), (None, "Budget not set"))
+        self.assertEqual(compare_status(budget, Decimal("750"), 70)[1], "Near limit")  # threshold from Settings
+
+    def test_all_time_has_no_budget_comparison(self):
+        Budget.objects.create(year=2026, month=10, category=self.expense_fuel, amount=Decimal("12000"))
+        self.add_txn(date=date(2025, 3, 1), amount=Decimal("400"))
+        self.add_txn(date=date(2026, 10, 13), amount=Decimal("600"))
+        result = self.compare("all", None, None)
+        self.assertIsNone(result["view_period"])
+        row = self.row(result, self.expense_fuel)
+        self.assertIsNone(row["budget"])
+        self.assertEqual(row["actual"], Decimal("1000.00"))
+
+    def test_custom_range_includes_both_dates_and_picks_period_by_length(self):
+        Budget.objects.create(year=2026, month=10, category=self.expense_fuel, amount=Decimal("10000"))
+        self.add_txn(date=date(2026, 10, 9), amount=Decimal("100"))   # before
+        self.add_txn(date=date(2026, 10, 10), amount=Decimal("200"))  # start date
+        self.add_txn(date=date(2026, 10, 20), amount=Decimal("300"))  # end date
+        self.add_txn(date=date(2026, 10, 21), amount=Decimal("400"))  # after
+        result = self.compare("custom", date(2026, 10, 10), date(2026, 10, 20))
+        self.assertEqual(result["view_period"], Budget.MONTHLY)
+        row = self.row(result, self.expense_fuel)
+        self.assertEqual((row["actual"], row["pct"]), (Decimal("500.00"), Decimal("5.00")))
+        self.assertTrue(row["cross_period"])  # 11 chosen days vs a monthly budget is labelled as such
+
+    def test_transfers_do_not_count_as_expenses(self):
+        Budget.objects.create(year=2026, month=10, category=self.expense_fuel, amount=Decimal("1000"))
+        self.add_txn(date=date(2026, 10, 13), amount=Decimal("250"))
+        create_transfer(date=date(2026, 10, 13), amount=Decimal("50000"), source=self.sbi, destination=self.cash, description="Move")
+        result = self.compare("week", date(2026, 10, 12), date(2026, 10, 18))
+        self.assertEqual(result["total_actual"], Decimal("250.00"))
+        self.assertEqual(income_expense_totals(start=date(2026, 10, 12), end=date(2026, 10, 18))["expenses"], Decimal("250.00"))
+
+
+class DashboardPeriodTests(FinanceBaseTestCase):
+    def test_week_bounds_are_monday_to_sunday_including_across_months(self):
+        from .period import week_bounds
+
+        self.assertEqual(week_bounds(date(2026, 9, 30)), (date(2026, 9, 28), date(2026, 10, 4)))
+        self.assertEqual(week_bounds(date(2026, 10, 12)), (date(2026, 10, 12), date(2026, 10, 18)))
+        self.assertEqual(week_bounds(date(2026, 10, 18)), (date(2026, 10, 12), date(2026, 10, 18)))
+
+    def test_resolve_range_boundaries_and_invalid_custom(self):
+        from .period import resolve_range
+
+        today = date(2026, 2, 14)
+        self.assertEqual(
+            (resolve_range("month", today)["start"], resolve_range("month", today)["end"]),
+            (date(2026, 2, 1), date(2026, 2, 28)),
+        )
+        year = resolve_range("year", today)
+        self.assertEqual((year["start"], year["end"]), (date(2026, 1, 1), date(2026, 12, 31)))
+        self.assertEqual(resolve_range("all", today)["start"], None)
+        bad = resolve_range("custom", today, "2026-03-10", "2026-03-01")
+        self.assertEqual(bad["kind"], "month")
+        self.assertIn("start date must be on or before", bad["error"])
+
+    def test_dashboard_cards_follow_selected_period(self):
+        self.add_txn(date=date(2026, 10, 13), entry_type=Transaction.CREDIT, category=self.income_sales, amount=Decimal("5000"))
+        self.add_txn(date=date(2026, 10, 14), amount=Decimal("1200"))
+        self.add_txn(date=date(2026, 10, 2), amount=Decimal("800"))      # same month, earlier week
+        self.add_txn(date=date(2026, 3, 2), amount=Decimal("300"))       # same year
+        create_transfer(date=date(2026, 10, 14), amount=Decimal("7777"), source=self.sbi, destination=self.cash, description="Move")
+        self.login()
+        expected = {"week": "1200.00", "month": "2000.00", "year": "2300.00", "all": "2300.00"}
+        with mock.patch("django.utils.timezone.localdate", return_value=date(2026, 10, 15)):
+            for kind, expenses in expected.items():
+                with self.subTest(kind=kind):
+                    response = self.client.get(reverse("finance:dashboard"), {"range": kind})
+                    self.assertEqual(response.context["totals"]["expenses"], Decimal(expenses))
+                    self.assertEqual(response.context["totals"]["income"], Decimal("5000.00"))
+            balance = self.client.get(reverse("finance:dashboard"), {"range": "week"}).context["total_account_balance"]
+        self.assertEqual(balance, account_balance(self.sbi) + account_balance(self.hdfc) + account_balance(self.cash))
+
+    def test_dashboard_custom_range_and_cross_period_label(self):
+        Budget.objects.create(year=2026, month=10, category=self.expense_fuel, amount=Decimal("12000"))
+        self.add_txn(date=date(2026, 10, 12), amount=Decimal("3000"))
+        self.login()
+        with mock.patch("django.utils.timezone.localdate", return_value=date(2026, 10, 15)):
+            week = self.client.get(reverse("finance:dashboard"), {"range": "week"})
+            custom = self.client.get(reverse("finance:dashboard"), {"range": "custom", "start": "2026-10-12", "end": "2026-10-12"})
+            invalid = self.client.get(reverse("finance:dashboard"), {"range": "custom", "start": "2026-10-20", "end": "2026-10-01"})
+        self.assertContains(week, "This week's spend vs monthly budget")
+        self.assertContains(week, "₹12,000 · Monthly (Oct 2026)")
+        self.assertNotContains(week, "Remaining monthly budget ₹9")
+        self.assertEqual(custom.context["totals"]["expenses"], Decimal("3000.00"))
+        self.assertEqual(invalid.context["selected"]["kind"], "month")
+        self.assertContains(invalid, "start date must be on or before")
+
+    def test_dashboard_all_time_explains_no_lifetime_budget(self):
+        self.add_txn(date=date(2026, 10, 12), amount=Decimal("3000"))
+        self.login()
+        response = self.client.get(reverse("finance:dashboard"), {"range": "all"})
+        self.assertContains(response, "not combined for All Time")
+        self.assertIsNone(response.context["comparison"]["view_period"])
+
+
+class BudgetRoundingTests(FinanceBaseTestCase):
+    """Budget status uses the exact percentage; the rounded percentage is for display only."""
+
+    def test_utilization_status_boundaries(self):
+        from .services import utilization_status
+
+        budget = Decimal("1000.00")
+        cases = [
+            (Decimal("500.00"), Decimal("50.00"), STATUS_WITHIN),
+            (Decimal("899.95"), Decimal("90.00"), STATUS_WITHIN),  # 89.995% displays as 90.00 but is below 90
+            (Decimal("899.99"), Decimal("90.00"), STATUS_WITHIN),
+            (Decimal("900.00"), Decimal("90.00"), STATUS_NEAR),    # exactly the threshold
+            (Decimal("999.99"), Decimal("100.00"), STATUS_NEAR),   # displays 100.00 but is not fully used
+            (Decimal("1000.00"), Decimal("100.00"), STATUS_FULL),
+            (Decimal("1000.01"), Decimal("100.00"), STATUS_OVER),
+            (Decimal("1500.00"), Decimal("150.00"), STATUS_OVER),
+        ]
+        for actual, shown, status in cases:
+            with self.subTest(actual=actual):
+                remaining, utilization, got = utilization_status(budget, actual, 90)
+                self.assertEqual(utilization, shown)
+                self.assertEqual(got, status)
+                self.assertEqual(remaining, budget - actual)
+
+    def test_custom_threshold_from_settings(self):
+        from .services import utilization_status
+
+        self.assertEqual(utilization_status(Decimal("1000"), Decimal("799.99"), 80)[2], STATUS_WITHIN)
+        self.assertEqual(utilization_status(Decimal("1000"), Decimal("800"), 80)[2], STATUS_NEAR)
+        self.assertEqual(utilization_status(Decimal("1000"), Decimal("750"), 70)[2], STATUS_NEAR)
+
+    def test_boundary_on_budget_page_reports_and_notifications(self):
+        Budget.objects.create(year=2026, month=10, category=self.expense_fuel, amount=Decimal("1000.00"))
+        self.add_txn(date=date(2026, 10, 7), amount=Decimal("899.95"))
+        self.login()
+        params = {"year": 2026, "month": 10}
+
+        bva = budget_vs_actual(2026, 10)
+        self.assertEqual((bva["rows"][0]["utilization"], bva["rows"][0]["status"]), (Decimal("90.00"), STATUS_WITHIN))
+        self.assertEqual(bva["warnings"], [])
+
+        page = self.client.get(reverse("finance:budget_list"), {"period": "monthly", "filter_year": 2026, "month": 10})
+        self.assertEqual(page.context["bva"]["rows"][0]["status"], STATUS_WITHIN)
+
+        reports = self.client.get(reverse("finance:reports"), params)
+        self.assertEqual(reports.context["bva"]["rows"][0]["status"], STATUS_WITHIN)
+        self.assertContains(reports, "90.00%")  # rounded value still displayed
+        csv_text = self.client.get(reverse("finance:reports"), {**params, "export": "csv", "report": "budget"}).content.decode()
+        self.assertIn("Fuel,1000.00,899.95,100.05,90.00,Within Budget", csv_text)
+
+        alerts = self.client.get(reverse("finance:transaction_list"), params).context["alerts"]
+        self.assertEqual(alerts.count, 0)
+
+        # 5 paise more reaches the threshold: Near Limit everywhere, and a notification appears.
+        self.add_txn(date=date(2026, 10, 8), amount=Decimal("0.05"))
+        self.assertEqual(budget_vs_actual(2026, 10)["rows"][0]["status"], STATUS_NEAR)
+        alerts = self.client.get(reverse("finance:transaction_list"), params).context["alerts"]
+        self.assertEqual(alerts.count, 1)
+        self.assertEqual(alerts.items[0]["title"], "Fuel: Near Limit")

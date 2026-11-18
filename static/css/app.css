@@ -1093,3 +1093,81 @@ textarea.form-control { min-height: 90px; }
   .stat-card .spark { display: block !important; }
   .stat-card:has(.spark) .stat-foot { padding-right: 84px; }
 }
+
+/* ---------- Dashboard period selector ---------- */
+.period-bar { padding: 0.6rem; display: flex; flex-direction: column; gap: 0.6rem; }
+.period-bar .z-tabs { align-self: flex-start; }
+.period-bar .custom-range { padding: 0.2rem 0.4rem 0.3rem; }
+.period-bar .custom-range .form-control { min-width: 150px; }
+
+/* ---------- Budget comparison (dashboard) ---------- */
+.budget-summary {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 1rem;
+  padding: 1rem;
+  background: #f9fbfd;
+  border: 1px solid var(--z-border);
+  border-radius: 12px;
+}
+.budget-summary .bs-item { min-width: 0; }
+.budget-summary .bs-item .budget-bar { margin-top: 0.45rem; }
+
+.compare-row {
+  display: grid;
+  grid-template-columns: minmax(180px, 1.3fr) minmax(200px, 2fr) 60px 130px 120px;
+  align-items: center;
+  gap: 1rem;
+  padding: 0.85rem 0;
+  border-bottom: 1px solid var(--z-border);
+}
+.compare-row:last-child { border-bottom: 0; }
+.compare-row .cr-cat { display: flex; align-items: center; gap: 0.65rem; min-width: 0; }
+.compare-row .cr-name { font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.compare-row .cr-budget { font-size: 0.78rem; color: var(--z-muted); }
+.compare-row .cr-figs { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 0.25rem 0.75rem; font-size: 0.8rem; color: var(--z-muted); margin-bottom: 0.35rem; font-variant-numeric: tabular-nums; }
+.compare-row .cr-figs strong { color: var(--z-text); font-weight: 600; }
+.compare-row .cr-note { font-size: 0.74rem; color: var(--z-blue-dark); background: var(--z-blue-soft); padding: 0.05rem 0.45rem; border-radius: 6px; }
+.compare-row .cr-pct { font-weight: 700; text-align: right; font-variant-numeric: tabular-nums; }
+.compare-row .cr-diff { font-size: 0.85rem; text-align: right; font-variant-numeric: tabular-nums; }
+.compare-row .cr-status { text-align: right; }
+
+@media (max-width: 1199.98px) {
+  .budget-summary { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+}
+
+@media (max-width: 767.98px) {
+  .compare-row {
+    grid-template-columns: 1fr auto;
+    grid-template-areas: "cat status" "bar bar" "diff pct";
+    gap: 0.45rem 0.75rem;
+  }
+  .compare-row .cr-cat { grid-area: cat; }
+  .compare-row .cr-bar { grid-area: bar; }
+  .compare-row .cr-pct { grid-area: pct; }
+  .compare-row .cr-diff { grid-area: diff; text-align: left; }
+  .compare-row .cr-status { grid-area: status; }
+  .period-bar .z-tabs { align-self: stretch; }
+  .period-bar .z-tabs .nav-link { flex: 1 1 auto; justify-content: center; padding: 0.45rem 0.6rem; }
+}
+
+@media (max-width: 575.98px) {
+  .budget-summary { grid-template-columns: 1fr 1fr; gap: 0.75rem; padding: 0.8rem; }
+  .budget-summary .amount-lg { font-size: 1.15rem; }
+}
+
+/* ---------- Budget form: period toggle ---------- */
+.period-toggle { display: flex; gap: 4px; padding: 4px; background: #eef2f7; border-radius: 12px; }
+.period-toggle input { position: absolute; opacity: 0; pointer-events: none; }
+.period-toggle label {
+  flex: 1;
+  text-align: center;
+  padding: 0.55rem 0.8rem;
+  border-radius: 9px;
+  font-weight: 600;
+  font-size: 0.9rem;
+  color: var(--z-muted);
+  cursor: pointer;
+}
+.period-toggle input:checked + label { background: #fff; color: var(--z-text); box-shadow: var(--z-shadow); }
+.period-toggle input:focus-visible + label { box-shadow: var(--z-ring); }
