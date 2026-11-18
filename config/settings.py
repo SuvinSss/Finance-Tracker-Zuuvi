@@ -53,6 +53,7 @@ TEMPLATES = [
                 "django.contrib.messages.context_processors.messages",
                 "finance.context_processors.company_settings",
                 "finance.context_processors.selected_period",
+                "finance.context_processors.alerts",
             ],
         },
     },

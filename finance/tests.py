@@ -1178,3 +1178,82 @@ class CreditCardTests(FinanceBaseTestCase):
         self.assertEqual(status["unbilled"], Decimal("400.00"))
         page = self.client.get(reverse("finance:personal_card_list"))
         self.assertContains(page, "last day of month")
+
+
+class RedesignedUiTests(FinanceBaseTestCase):
+    """Data the redesigned pages show must come from the existing services, never be invented."""
+
+    def test_dashboard_trend_covers_six_months_and_excludes_transfers(self):
+        self.add_txn(date=date(2026, 9, 5), entry_type=Transaction.CREDIT, category=self.income_sales, amount=Decimal("1000.00"))
+        self.add_txn(date=date(2026, 10, 5), entry_type=Transaction.CREDIT, category=self.income_sales, amount=Decimal("4000.00"))
+        self.add_txn(date=date(2026, 10, 6), amount=Decimal("1500.00"))
+        create_transfer(
+            date=date(2026, 10, 8), amount=Decimal("9999.00"), source=self.sbi, destination=self.cash, description="Move"
+        )
+        self.login()
+        response = self.client.get(reverse("finance:dashboard"), {"year": 2026, "month": 10})
+        trend = response.context["trend"]
+        self.assertEqual([row["label"] for row in trend], ["May 26", "Jun 26", "Jul 26", "Aug 26", "Sep 26", "Oct 26"])
+        self.assertEqual(trend[-1]["income"], 4000.0)
+        self.assertEqual(trend[-1]["expenses"], 1500.0)
+        self.assertEqual(trend[-2]["income"], 1000.0)
+        self.assertContains(response, "EMI reminders")
+        self.assertContains(response, 'id="trend-data"')
+
+    def test_dashboard_month_comparison_only_when_previous_month_has_data(self):
+        self.add_txn(date=date(2026, 10, 5), entry_type=Transaction.CREDIT, category=self.income_sales, amount=Decimal("2000.00"))
+        self.login()
+        response = self.client.get(reverse("finance:dashboard"), {"year": 2026, "month": 10})
+        self.assertIsNone(response.context["changes"]["income"])
+
+        self.add_txn(date=date(2026, 11, 5), entry_type=Transaction.CREDIT, category=self.income_sales, amount=Decimal("3000.00"))
+        response = self.client.get(reverse("finance:dashboard"), {"year": 2026, "month": 11})
+        self.assertEqual(response.context["changes"]["income"], 50.0)
+        self.assertIsNone(response.context["changes"]["expenses"])  # previous month had no expenses
+
+    def test_quick_action_preselects_transaction_type(self):
+        self.login()
+        response = self.client.get(reverse("finance:transaction_create"), {"entry_type": "credit"})
+        self.assertEqual(response.context["form"].initial.get("entry_type"), "credit")
+        response = self.client.get(reverse("finance:transaction_create"), {"entry_type": "bogus"})
+        self.assertNotIn("entry_type", response.context["form"].initial)
+
+    def test_notifications_list_budget_warnings(self):
+        Budget.objects.create(year=2026, month=10, category=self.expense_fuel, amount=Decimal("2000.00"))
+        self.add_txn(amount=Decimal("2500.00"))
+        self.login()
+        response = self.client.get(reverse("finance:transaction_list"), {"year": 2026, "month": 10})
+        alerts = response.context["alerts"]
+        self.assertEqual(alerts.count, 1)
+        self.assertEqual(alerts.items[0]["title"], "Fuel: Overspent")
+        self.assertTrue(alerts.budget["over"])
+        self.assertContains(response, "Fuel: Overspent")
+
+    def test_transaction_pagination_keeps_filters(self):
+        for day in range(1, 23):
+            self.add_txn(date=date(2026, 10, day), description=f"Fuel {day}")
+        self.login()
+        response = self.client.get(reverse("finance:transaction_list"), {"year": 2026, "month": 10, "q": "Fuel"})
+        self.assertContains(response, "page=2")
+        self.assertContains(response, "q=Fuel")
+
+    def test_budget_status_display_classes(self):
+        from finance.templatetags.money_tags import bar_width, budget_bar
+
+        self.assertEqual(budget_bar(STATUS_WITHIN), "bar-success")
+        self.assertEqual(budget_bar(STATUS_NEAR), "bar-warning")
+        self.assertEqual(budget_bar(STATUS_FULL), "bar-full")
+        self.assertEqual(budget_bar(STATUS_OVER), "bar-danger")
+        self.assertEqual(bar_width(Decimal("120.00")), 100)
+        self.assertEqual(bar_width(Decimal("-5")), 0)
+        self.assertEqual(bar_width(None), 0)
+
+    def test_all_main_pages_render(self):
+        self.login()
+        for name in [
+            "dashboard", "transaction_list", "transaction_create", "transfer_create", "budget_list",
+            "budget_create", "account_list", "account_create", "category_list", "category_create",
+            "reports", "settings", "loan_list", "personal_dashboard", "personal_card_list",
+        ]:
+            with self.subTest(page=name):
+                self.assertEqual(self.client.get(reverse(f"finance:{name}")).status_code, 200)

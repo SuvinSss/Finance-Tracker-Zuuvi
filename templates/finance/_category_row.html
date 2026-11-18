@@ -1,0 +1,22 @@
+{% load money_tags %}
+<tr>
+  <td>
+    <span class="d-inline-flex align-items-center gap-2">
+      <span class="icon-chip sm chip-soft-navy"><i data-lucide="{{ cat.name|category_icon }}"></i></span>
+      <span>
+        <span class="fw-semibold d-block">{{ cat.name }}</span>
+        {% if cat.description %}<span class="small text-secondary">{{ cat.description }}</span>{% endif %}
+      </span>
+    </span>
+  </td>
+  <td>{% if cat.is_active %}<span class="pill pill-success">Active</span>{% else %}<span class="pill pill-muted">Inactive</span>{% endif %}</td>
+  <td class="text-end">
+    <span class="row-actions">
+      <a class="btn btn-sm btn-ghost btn-square" href="{% url 'finance:category_edit' cat.pk %}" title="Edit" aria-label="Edit {{ cat.name }}"><i data-lucide="pencil"></i></a>
+      <form class="d-inline" method="post" action="{% url 'finance:category_delete' cat.pk %}" data-confirm="Deactivate or delete this category?">
+        {% csrf_token %}
+        <button class="btn btn-sm btn-ghost-danger btn-square" type="submit" title="Deactivate / delete" aria-label="Deactivate or delete {{ cat.name }}"><i data-lucide="trash-2"></i></button>
+      </form>
+    </span>
+  </td>
+</tr>

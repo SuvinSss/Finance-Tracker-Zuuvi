@@ -199,7 +199,7 @@
 <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.1/dist/chart.umd.min.js"></script>
 <script>
   const data = JSON.parse(document.getElementById("personal-chart-data").textContent);
-  const palette = ["#226143", "#b26a00", "#2f6fb0", "#8a3ffc", "#c2185b", "#00838f", "#6d4c41", "#558b2f", "#ef6c00", "#5c6bc0", "#9e9d24", "#78909c"];
+  const palette = ["#246BCE", "#16A36A", "#E9A23B", "#E5484D", "#c2185b", "#00838f", "#6d4c41", "#558b2f", "#ef6c00", "#5c6bc0", "#9e9d24", "#78909c"];
   const cat = document.getElementById("catChart");
   if (cat) {
     new Chart(cat, {
@@ -218,8 +218,8 @@
       data: {
         labels: data.months,
         datasets: [
-          { label: "Income", data: data.income.map(Number), backgroundColor: "#226143" },
-          { label: "Expenses", data: data.expenses.map(Number), backgroundColor: "#b26a00" }
+          { label: "Income", data: data.income.map(Number), backgroundColor: "#16A36A", borderRadius: 6 },
+          { label: "Expenses", data: data.expenses.map(Number), backgroundColor: "#E5484D", borderRadius: 6 }
         ]
       },
       options: { scales: { y: { beginAtZero: true } } }

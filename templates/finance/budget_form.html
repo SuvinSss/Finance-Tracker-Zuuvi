@@ -1,22 +1,18 @@
 {% extends "base.html" %}
 {% block title %}{{ title }}{% endblock %}
 {% block heading %}{{ title }}{% endblock %}
+{% block subtitle %}One planned amount per expense category per month.{% endblock %}
 {% block period %}{% endblock %}
 
 {% block content %}
-<div class="card card-soft p-4" style="max-width: 720px;">
-  <form method="post" novalidate>
-    {% csrf_token %}
-    {{ form.non_field_errors }}
-    {% for field in form %}
-      <div class="mb-3">
-        <label class="form-label" for="{{ field.id_for_label }}">{{ field.label }}</label>
-        {{ field }}
-        {% if field.errors %}<div class="text-danger small">{{ field.errors }}</div>{% endif %}
-      </div>
-    {% endfor %}
-    <button class="btn btn-primary" type="submit">Save</button>
+<form class="z-card form-card" method="post" novalidate>
+  {% csrf_token %}
+  <div class="z-card-body">
+    {% include "includes/form_fields.html" with form=form cols="2" %}
+  </div>
+  <div class="form-actions mt-3">
     <a class="btn btn-outline-secondary" href="{% url 'finance:budget_list' %}">Cancel</a>
-  </form>
-</div>
+    <button class="btn btn-primary px-4" type="submit"><i data-lucide="check"></i> Save</button>
+  </div>
+</form>
 {% endblock %}

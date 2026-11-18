@@ -1,59 +1,70 @@
 {% extends "base.html" %}
 {% load money_tags %}
-{% block title %}Bank accounts{% endblock %}
+{% block title %}Accounts{% endblock %}
 {% block heading %}Bank and cash accounts{% endblock %}
 {% block subtitle %}Current balance = opening balance + credits − debits from the opening date onward{% endblock %}
 {% block period %}{% endblock %}
+{% block page_actions %}
+  <a class="btn btn-primary" href="{% url 'finance:account_create' %}"><i data-lucide="plus"></i> Add account</a>
+{% endblock %}
 
 {% block content %}
-<div class="d-flex flex-wrap gap-2 mb-3">
-  <a class="btn btn-primary" href="{% url 'finance:account_create' %}">Add account</a>
-  <a class="btn btn-outline-primary" href="{% url 'finance:transfer_create' %}">Transfer between accounts</a>
-</div>
-<div class="card summary-card tile-balance p-3 mb-3">
-  <div class="label">Total active account balance</div>
-  <div class="value">{{ total_balance|inr }}</div>
-</div>
-<div class="card card-soft p-3">
-  <div class="table-responsive">
-    <table class="table align-middle">
-      <thead>
-        <tr>
-          <th>Account</th>
-          <th>Type</th>
-          <th>Bank</th>
-          <th class="text-end">Opening</th>
-          <th class="text-end">Credits</th>
-          <th class="text-end">Debits</th>
-          <th class="text-end">Current balance</th>
-          <th>Status</th>
-          <th></th>
-        </tr>
-      </thead>
-      <tbody>
-        {% for item in accounts %}
-        <tr>
-          <td><a href="{% url 'finance:account_detail' item.account.pk %}">{{ item.account.name }}</a></td>
-          <td>{{ item.account.get_account_type_display }}</td>
-          <td>{{ item.account.bank_name|default:"—" }}</td>
-          <td class="text-end">{{ item.opening_balance|inr }}</td>
-          <td class="text-end">{{ item.total_credits|inr }}</td>
-          <td class="text-end">{% if item.total_debits %}-{% endif %}{{ item.total_debits|inr }}</td>
-          <td class="text-end fw-semibold">{{ item.current_balance|inr }}</td>
-          <td>{% if item.account.is_active %}Active{% else %}Inactive{% endif %}</td>
-          <td class="text-end">
-            <a class="btn btn-sm btn-outline-secondary" href="{% url 'finance:account_edit' item.account.pk %}">Edit</a>
-            <form class="d-inline" method="post" action="{% url 'finance:account_delete' item.account.pk %}" onsubmit="return confirm('Deactivate or delete this account?');">
-              {% csrf_token %}
-              <button class="btn btn-sm btn-outline-danger" type="submit">Deactivate / delete</button>
-            </form>
-          </td>
-        </tr>
-        {% empty %}
-        <tr><td colspan="9" class="text-secondary">No accounts yet.</td></tr>
-        {% endfor %}
-      </tbody>
-    </table>
+<div class="hero-balance mb-4">
+  <div class="d-flex flex-wrap justify-content-between align-items-end gap-3">
+    <div>
+      <div class="eyebrow mb-1">Total active account balance</div>
+      <div class="amount-xl">{{ total_balance|inr }}</div>
+      <div class="hb-meta">Inactive accounts are not included</div>
+    </div>
+    <div class="d-flex gap-2 flex-wrap">
+      <a class="btn btn-light" href="{% url 'finance:transfer_create' %}"><i data-lucide="arrow-left-right"></i> Transfer between accounts</a>
+      <a class="btn btn-ghost-light" href="{% url 'finance:transaction_list' %}?all=1"><i data-lucide="list"></i> All transactions</a>
+    </div>
   </div>
 </div>
+
+<div class="row g-3">
+  {% for item in accounts %}
+  <div class="col-md-6 col-xxl-4">
+    <article class="account-card {% if not item.account.is_active %}inactive{% endif %}">
+      <div class="ac-top">
+        <span class="icon-chip chip-soft-blue"><i data-lucide="{{ item.account.account_type|account_icon }}"></i></span>
+        <div class="min-w-0 flex-grow-1">
+          <div class="ac-name"><a href="{% url 'finance:account_detail' item.account.pk %}">{{ item.account.name }}</a></div>
+          <div class="ac-sub">{{ item.account.get_account_type_display }}{% if item.account.bank_name %} · {{ item.account.bank_name }}{% endif %}{% if item.account.account_number %} · •••• {{ item.account.account_number|last4 }}{% endif %}</div>
+        </div>
+        {% if item.account.is_active %}<span class="pill pill-success">Active</span>{% else %}<span class="pill pill-muted">Inactive</span>{% endif %}
+      </div>
+      <div>
+        <div class="eyebrow">Current balance</div>
+        <div class="ac-bal {% if item.current_balance < 0 %}amt-out{% endif %}">{{ item.current_balance|inr }}</div>
+      </div>
+      <div class="ac-flow">
+        <div><div class="k">Opening</div><div class="v">{{ item.opening_balance|inr }}</div></div>
+        <div><div class="k">Credits</div><div class="v amt-in">{{ item.total_credits|inr }}</div></div>
+        <div><div class="k">Debits</div><div class="v amt-out">{% if item.total_debits %}-{% endif %}{{ item.total_debits|inr }}</div></div>
+      </div>
+      <div class="ac-actions">
+        <a class="btn btn-sm btn-outline-secondary" href="{% url 'finance:account_detail' item.account.pk %}"><i data-lucide="eye"></i> View</a>
+        <a class="btn btn-sm btn-ghost" href="{% url 'finance:account_edit' item.account.pk %}"><i data-lucide="pencil"></i> Edit</a>
+        <form class="ms-auto" method="post" action="{% url 'finance:account_delete' item.account.pk %}" data-confirm="Deactivate or delete this account? Accounts with transactions are deactivated, not deleted.">
+          {% csrf_token %}
+          <button class="btn btn-sm btn-ghost-danger" type="submit"><i data-lucide="archive"></i> Deactivate / delete</button>
+        </form>
+      </div>
+    </article>
+  </div>
+  {% empty %}
+  <div class="col-12">
+    <div class="z-card empty-state">
+      <div class="es-icon"><i data-lucide="landmark"></i></div>
+      <h3>No accounts yet</h3>
+      <p>Add your bank, cash, petty cash and UPI accounts to track balances.</p>
+      <a class="btn btn-primary btn-sm" href="{% url 'finance:account_create' %}"><i data-lucide="plus"></i> Add account</a>
+    </div>
+  </div>
+  {% endfor %}
+</div>
+
+<div class="note-callout mt-4"><i data-lucide="info"></i><span>Transfers between your own accounts move money between these balances but are never counted as income or expenses.</span></div>
 {% endblock %}

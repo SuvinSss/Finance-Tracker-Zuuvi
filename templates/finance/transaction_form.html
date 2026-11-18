@@ -1,24 +1,66 @@
 {% extends "base.html" %}
 {% block title %}{{ title }}{% endblock %}
 {% block heading %}{{ title }}{% endblock %}
-{% block subtitle %}Debit is money going out. Credit is money coming in.{% endblock %}
+{% block subtitle %}Income (credit) is money coming in. Expense (debit) is money going out.{% endblock %}
 {% block period %}{% endblock %}
 
 {% block content %}
-<div class="card card-soft p-4" style="max-width: 760px;">
-  <form method="post" enctype="multipart/form-data" novalidate>
-    {% csrf_token %}
-    {{ form.non_field_errors }}
-    {% for field in form %}
-      <div class="mb-3 {% if field.field.widget.input_type == 'checkbox' %}form-check{% endif %}">
-        <label class="form-label" for="{{ field.id_for_label }}">{{ field.label }}</label>
-        {{ field }}
-        {% if field.help_text %}<div class="form-text">{{ field.help_text }}</div>{% endif %}
-        {% if field.errors %}<div class="text-danger small">{{ field.errors }}</div>{% endif %}
+<form class="z-card form-card" method="post" enctype="multipart/form-data" novalidate>
+  {% csrf_token %}
+  <div class="z-card-body">
+    {% if form.non_field_errors %}<div class="form-errors" role="alert">{{ form.non_field_errors }}</div>{% endif %}
+    <div class="row g-3">
+      {% with field=form.entry_type %}
+      <div class="z-field col-12 {% if field.errors %}has-error{% endif %}">
+        <span class="form-label d-block" id="entry-type-label">Type <span class="text-danger" aria-hidden="true">*</span></span>
+        <div class="segmented" role="radiogroup" aria-labelledby="entry-type-label">
+          <input type="radio" name="{{ field.html_name }}" id="type-credit" value="credit" {% if field.value == "credit" %}checked{% endif %}>
+          <label class="seg-in" for="type-credit"><i data-lucide="arrow-down-left"></i> Income · money in</label>
+          <input type="radio" name="{{ field.html_name }}" id="type-debit" value="debit" {% if field.value == "debit" %}checked{% endif %}>
+          <label class="seg-out" for="type-debit"><i data-lucide="arrow-up-right"></i> Expense · money out</label>
+        </div>
+        {% if field.errors %}<div class="field-error" role="alert">{{ field.errors }}</div>{% endif %}
       </div>
-    {% endfor %}
-    <button class="btn btn-primary" type="submit">Save</button>
+      {% endwith %}
+      {% include "includes/field.html" with field=form.date col="col-md-6" %}
+      {% include "includes/field.html" with field=form.amount col="col-md-6" %}
+      {% include "includes/field.html" with field=form.category col="col-md-6" %}
+      {% include "includes/field.html" with field=form.account col="col-md-6" %}
+      {% include "includes/field.html" with field=form.description col="col-12" %}
+      {% include "includes/field.html" with field=form.reference_number col="col-md-6" %}
+      {% include "includes/field.html" with field=form.receipt col="col-md-6" %}
+      {% include "includes/field.html" with field=form.notes col="col-12" %}
+    </div>
+  </div>
+  <div class="form-actions mt-3">
     <a class="btn btn-outline-secondary" href="{% url 'finance:transaction_list' %}">Cancel</a>
-  </form>
-</div>
+    <button class="btn btn-primary px-4" type="submit"><i data-lucide="check"></i> Save transaction</button>
+  </div>
+</form>
+{% endblock %}
+
+{% block extra_js %}
+<script>
+  /* Show only categories that match the chosen type. The server still validates this. */
+  (function () {
+    var select = document.getElementById("{{ form.category.id_for_label }}");
+    if (!select) return;
+    var radios = document.querySelectorAll('input[name="{{ form.entry_type.html_name }}"]');
+    function apply() {
+      var checked = document.querySelector('input[name="{{ form.entry_type.html_name }}"]:checked');
+      if (!checked) return;
+      var want = checked.value === "credit" ? "(Income)" : "(Expense)";
+      Array.prototype.forEach.call(select.options, function (opt) {
+        if (!opt.value) return;
+        var match = opt.text.trim().endsWith(want);
+        opt.hidden = !match;
+        opt.disabled = !match;
+      });
+      var cur = select.options[select.selectedIndex];
+      if (cur && cur.disabled) select.value = "";
+    }
+    radios.forEach(function (r) { r.addEventListener("change", apply); });
+    apply();
+  })();
+</script>
 {% endblock %}

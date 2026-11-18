@@ -1,0 +1,11 @@
+{% load money_tags %}
+<div class="txn-card">
+  <span class="icon-chip sm {% if txn.kind == 'transfer' %}chip-soft-navy{% elif txn.entry_type == 'credit' %}chip-soft-green{% else %}chip-soft-red{% endif %}">
+    <i data-lucide="{% if txn.kind == 'transfer' %}arrow-left-right{% else %}{{ txn.category|category_icon }}{% endif %}"></i>
+  </span>
+  <div class="tc-main">
+    <a class="tc-desc" href="{% url 'finance:transaction_detail' txn.pk %}">{{ txn.description }}</a>
+    <div class="tc-meta">{{ txn.date|date:"d M Y" }} · {% if txn.kind == "transfer" %}Transfer{% else %}{{ txn.category.name }}{% endif %} · {{ txn.account }}</div>
+  </div>
+  <div class="tc-amt">{% include "includes/txn_amount.html" %}</div>
+</div>

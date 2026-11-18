@@ -2,37 +2,48 @@
 {% load money_tags %}
 {% block title %}{{ account.name }}{% endblock %}
 {% block heading %}{{ account.name }}{% endblock %}
-{% block subtitle %}{{ account.get_account_type_display }}{% endblock %}
+{% block subtitle %}{{ account.get_account_type_display }}{% if account.bank_name %} · {{ account.bank_name }}{% endif %}{% if account.account_number %} · •••• {{ account.account_number|last4 }}{% endif %}{% if not account.is_active %} · Inactive{% endif %}{% endblock %}
 {% block period %}{% endblock %}
+{% block page_actions %}
+  <a class="btn btn-outline-secondary" href="{% url 'finance:account_list' %}"><i data-lucide="arrow-left"></i> Accounts</a>
+  <a class="btn btn-outline-primary" href="{% url 'finance:account_edit' account.pk %}"><i data-lucide="pencil"></i> Edit account</a>
+  <a class="btn btn-navy" href="{% url 'finance:transfer_create' %}"><i data-lucide="arrow-left-right"></i> Transfer</a>
+{% endblock %}
 
 {% block content %}
 <div class="row g-3 mb-3">
-  <div class="col-md-3"><div class="card summary-card p-3"><div class="label">Opening balance</div><div class="value">{{ movement.opening_balance|inr }}</div><div class="small text-secondary">From {{ account.opening_balance_date }}</div></div></div>
-  <div class="col-md-3"><div class="card summary-card p-3"><div class="label">Credits</div><div class="value accent-income">{{ movement.total_credits|inr }}</div></div></div>
-  <div class="col-md-3"><div class="card summary-card p-3"><div class="label">Debits</div><div class="value accent-expense">{% if movement.total_debits %}-{% endif %}{{ movement.total_debits|inr }}</div></div></div>
-  <div class="col-md-3"><div class="card summary-card p-3"><div class="label">Current balance</div><div class="value">{{ movement.current_balance|inr }}</div></div></div>
+  <div class="col-sm-6 col-xl-3"><div class="stat-card"><span class="icon-chip chip-blue"><i data-lucide="{{ account.account_type|account_icon }}"></i></span><div class="stat-body"><div class="stat-label">Current balance</div><div class="stat-value {% if movement.current_balance < 0 %}amt-out{% endif %}">{{ movement.current_balance|inr }}</div></div></div></div>
+  <div class="col-sm-6 col-xl-3"><div class="stat-card"><span class="icon-chip chip-soft-navy"><i data-lucide="flag"></i></span><div class="stat-body"><div class="stat-label">Opening balance</div><div class="stat-value">{{ movement.opening_balance|inr }}</div><div class="stat-foot">From {{ account.opening_balance_date|date:"d M Y" }}</div></div></div></div>
+  <div class="col-sm-6 col-xl-3"><div class="stat-card"><span class="icon-chip chip-soft-green"><i data-lucide="arrow-down-left"></i></span><div class="stat-body"><div class="stat-label">Credits</div><div class="stat-value amt-in">{{ movement.total_credits|inr }}</div></div></div></div>
+  <div class="col-sm-6 col-xl-3"><div class="stat-card"><span class="icon-chip chip-soft-red"><i data-lucide="arrow-up-right"></i></span><div class="stat-body"><div class="stat-label">Debits</div><div class="stat-value amt-out">{% if movement.total_debits %}-{% endif %}{{ movement.total_debits|inr }}</div></div></div></div>
 </div>
-<p class="text-secondary">{{ account.notes }}</p>
-<p class="small text-secondary">Transactions dated before {{ account.opening_balance_date }} are excluded from this balance because they are assumed to already sit inside the opening balance.</p>
-<a class="btn btn-outline-primary mb-3" href="{% url 'finance:account_edit' account.pk %}">Edit account</a>
-<div class="card card-soft p-3">
-  <h2 class="h5">Recent activity</h2>
-  <div class="table-responsive">
-    <table class="table">
-      <thead><tr><th>Date</th><th>Type</th><th>Description</th><th class="text-end">Amount</th></tr></thead>
+{% if account.notes %}<p class="text-secondary">{{ account.notes }}</p>{% endif %}
+<div class="note-callout mb-3"><i data-lucide="info"></i><span>Transactions dated before {{ account.opening_balance_date|date:"d M Y" }} are excluded from this balance because they are assumed to already sit inside the opening balance.</span></div>
+
+<section class="z-card">
+  <div class="z-card-header">
+    <h2 class="section-title"><i data-lucide="history"></i> Recent activity</h2>
+    <a class="btn btn-sm btn-ghost" href="{% url 'finance:transaction_list' %}?account={{ account.pk }}&all=1">View all <i data-lucide="arrow-right"></i></a>
+  </div>
+  <div class="table-responsive table-to-cards">
+    <table class="table table-flush align-middle">
+      <thead><tr><th>Date</th><th>Description</th><th>Type</th><th class="text-end">Amount</th></tr></thead>
       <tbody>
         {% for txn in txns %}
         <tr>
-          <td>{{ txn.date }}</td>
-          <td>{{ txn.get_entry_type_display }}</td>
-          <td><a href="{% url 'finance:transaction_detail' txn.pk %}">{{ txn.description }}</a></td>
-          <td class="text-end">{% if txn.entry_type == "debit" %}-{% endif %}{{ txn.amount|inr }}</td>
+          <td class="text-secondary text-nowrap">{{ txn.date|date:"d M Y" }}</td>
+          <td><a href="{% url 'finance:transaction_detail' txn.pk %}">{{ txn.description }}</a><span class="sub">{% if txn.kind == "transfer" %}Internal transfer{% else %}{{ txn.category.name }}{% endif %}</span></td>
+          <td>{% include "includes/txn_type_pill.html" %}</td>
+          <td class="text-end text-nowrap">{% include "includes/txn_amount.html" %}</td>
         </tr>
         {% empty %}
-        <tr><td colspan="4" class="text-secondary">No transactions on this account.</td></tr>
+        <tr><td colspan="4"><div class="empty-state"><div class="es-icon"><i data-lucide="receipt"></i></div><p class="mb-0">No transactions on this account.</p></div></td></tr>
         {% endfor %}
       </tbody>
     </table>
   </div>
-</div>
+  <div class="txn-cards">
+    {% for txn in txns %}{% include "includes/txn_card.html" %}{% empty %}<div class="empty-state"><p class="mb-0">No transactions on this account.</p></div>{% endfor %}
+  </div>
+</section>
 {% endblock %}

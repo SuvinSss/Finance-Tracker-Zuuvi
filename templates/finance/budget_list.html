@@ -3,27 +3,27 @@
 {% block title %}Budgets{% endblock %}
 {% block heading %}Budgets{% endblock %}
 {% block subtitle %}{{ period_label }} · one planned amount per expense category per month{% endblock %}
+{% block period %}{% endblock %}
+{% block page_actions %}
+  <a class="btn btn-primary" href="{% url 'finance:budget_create' %}"><i data-lucide="plus"></i> Add budget</a>
+{% endblock %}
 
 {% block content %}
-<div class="d-flex flex-wrap gap-2 mb-3">
-  <a class="btn btn-primary" href="{% url 'finance:budget_create' %}">Add budget</a>
-</div>
-
-<form class="card card-soft p-3 mb-3" method="get">
+<form class="z-card filter-bar mb-3" method="get" aria-label="Choose budget month">
   <div class="row g-2 align-items-end">
-    <div class="col-md-3">
-      <label class="form-label" for="filter_year">Year</label>
-      <select class="form-select" id="filter_year" name="filter_year">
-        {% for y in year_choices %}
-          <option value="{{ y }}" {% if y == period_year %}selected{% endif %}>{{ y }}</option>
-        {% endfor %}
-      </select>
-    </div>
-    <div class="col-md-3">
+    <div class="col-6 col-md-3">
       <label class="form-label" for="month">Month</label>
       <select class="form-select" id="month" name="month">
         {% for num, label in month_choices %}
           <option value="{{ num }}" {% if num == period_month %}selected{% endif %}>{{ label }}</option>
+        {% endfor %}
+      </select>
+    </div>
+    <div class="col-6 col-md-2">
+      <label class="form-label" for="filter_year">Year</label>
+      <select class="form-select" id="filter_year" name="filter_year">
+        {% for y in year_choices %}
+          <option value="{{ y }}" {% if y == period_year %}selected{% endif %}>{{ y }}</option>
         {% endfor %}
       </select>
     </div>
@@ -36,62 +36,120 @@
         {% endfor %}
       </select>
     </div>
-    <div class="col-md-2">
-      <button class="btn btn-primary w-100" type="submit">Filter</button>
+    <div class="col-md-3 d-flex gap-2">
+      <button class="btn btn-primary flex-grow-1" type="submit"><i data-lucide="filter"></i> Show</button>
     </div>
   </div>
 </form>
 
 <div class="row g-3 mb-3">
-  <div class="col-md-4"><div class="card summary-card p-3"><div class="label">Total budget</div><div class="value">{{ bva.total_budget|inr }}</div></div></div>
-  <div class="col-md-4"><div class="card summary-card p-3"><div class="label">Actual expenses</div><div class="value">{{ bva.total_actual|inr }}</div></div></div>
-  <div class="col-md-4"><div class="card summary-card p-3"><div class="label">Remaining budget</div><div class="value">{{ bva.remaining_budget|inr }}</div></div></div>
+  <div class="col-6 col-xl-3">
+    <div class="stat-card">
+      <span class="icon-chip chip-soft-blue"><i data-lucide="target"></i></span>
+      <div class="stat-body"><div class="stat-label">Allocated</div><div class="stat-value">{{ bva.total_budget|inr_whole }}</div><div class="stat-foot">{{ bva.rows|length }} categor{{ bva.rows|length|pluralize:"y,ies" }}</div></div>
+    </div>
+  </div>
+  <div class="col-6 col-xl-3">
+    <div class="stat-card">
+      <span class="icon-chip chip-soft-red"><i data-lucide="arrow-up-right"></i></span>
+      <div class="stat-body"><div class="stat-label">Spent</div><div class="stat-value">{{ bva.total_actual|inr_whole }}</div>
+        <div class="stat-foot">{% if bva.unbudgeted_actual %}incl. {{ bva.unbudgeted_actual|inr_whole }} without a budget{% else %}Actual expenses{% endif %}</div></div>
+    </div>
+  </div>
+  <div class="col-6 col-xl-3">
+    <div class="stat-card">
+      <span class="icon-chip {% if bva.remaining_budget < 0 %}chip-soft-red{% else %}chip-soft-green{% endif %}"><i data-lucide="piggy-bank"></i></span>
+      <div class="stat-body"><div class="stat-label">Remaining</div><div class="stat-value {% if bva.remaining_budget < 0 %}amt-out{% endif %}">{{ bva.remaining_budget|inr_whole }}</div><div class="stat-foot">{% if bva.remaining_budget < 0 %}Over the total budget{% else %}Left to spend{% endif %}</div></div>
+    </div>
+  </div>
+  <div class="col-6 col-xl-3">
+    <div class="stat-card d-block">
+      <div class="stat-label mb-1">Overall utilisation</div>
+      {% if bva.total_budget > 0 %}
+        {% widthratio bva.total_actual bva.total_budget 100 as overall %}
+        <div class="stat-value">{{ overall }}%</div>
+        <div class="budget-bar lg {% if bva.remaining_budget < 0 %}bar-danger{% elif overall|add:0 >= bva.threshold %}bar-warning{% else %}bar-success{% endif %}"><span style="width: {{ overall|bar_width }}%"></span></div>
+      {% else %}
+        <div class="stat-value text-secondary">—</div>
+        <div class="stat-foot">No budget set</div>
+      {% endif %}
+    </div>
+  </div>
 </div>
 
-<div class="card card-soft p-3">
+<div class="d-flex flex-wrap gap-3 align-items-center mb-2 small text-secondary">
+  <span class="pill pill-success">Within Budget</span> below {{ bva.threshold }}%
+  <span class="pill pill-warning">Near Limit</span> {{ bva.threshold }}% to below 100%
+  <span class="pill pill-info">Fully Used</span> exactly 100%
+  <span class="pill pill-danger">Overspent</span> above 100%
+</div>
+
+{% if bva.rows %}
+<div class="row g-3 mb-4">
+  {% for row in bva.rows %}
+  <div class="col-md-6 col-xxl-4">
+    <article class="budget-card {% if row.status == 'Overspent' %}is-over{% endif %}">
+      <div class="bc-top">
+        <span class="icon-chip sm chip-soft-navy"><i data-lucide="{{ row.category|category_icon }}"></i></span>
+        <span class="bc-name">{{ row.category }}</span>
+        <span class="{{ row.status|status_badge }}">{{ row.status }}</span>
+      </div>
+      <div>
+        <div class="d-flex justify-content-between small mb-1">
+          <span class="text-secondary"><strong class="text-body tabular">{{ row.actual|inr_whole }}</strong> of {{ row.budget|inr_whole }}</span>
+          <strong class="tabular">{{ row.utilization|pct0 }}%</strong>
+        </div>
+        <div class="budget-bar lg {{ row.status|budget_bar }}" role="progressbar" aria-valuenow="{{ row.utilization|pct0 }}" aria-valuemin="0" aria-valuemax="100" aria-label="{{ row.category }} budget used"><span style="width: {{ row.utilization|bar_width }}%"></span></div>
+      </div>
+      <div class="bc-figs">
+        <div><div class="k">Allocated</div><div class="v">{{ row.budget|inr }}</div></div>
+        <div><div class="k">Spent</div><div class="v">{{ row.actual|inr }}</div></div>
+        <div><div class="k">{% if row.remaining < 0 %}Over by{% else %}Remaining{% endif %}</div><div class="v {% if row.remaining < 0 %}amt-out{% else %}amt-in{% endif %}">{% if row.remaining < 0 %}{{ row.remaining|inr|cut:"-" }}{% else %}{{ row.remaining|inr }}{% endif %}</div></div>
+      </div>
+      {% if row.notes %}<div class="small text-secondary">{{ row.notes }}</div>{% endif %}
+      <div class="bc-foot">
+        <span></span>
+        <span class="row-actions">
+          <a class="btn btn-sm btn-ghost" href="{% url 'finance:budget_edit' row.budget_id %}"><i data-lucide="pencil"></i> Edit</a>
+          <a class="btn btn-sm btn-ghost-danger" href="{% url 'finance:budget_delete' row.budget_id %}"><i data-lucide="trash-2"></i> Delete</a>
+        </span>
+      </div>
+    </article>
+  </div>
+  {% endfor %}
+</div>
+{% else %}
+<div class="z-card mb-4">
+  <div class="empty-state">
+    <div class="es-icon"><i data-lucide="pie-chart"></i></div>
+    <h3>No budgets for {{ period_label }}</h3>
+    <p>Give each expense category a monthly amount to see how spending tracks against plan.</p>
+    <a class="btn btn-primary btn-sm" href="{% url 'finance:budget_create' %}"><i data-lucide="plus"></i> Add budget</a>
+  </div>
+</div>
+{% endif %}
+
+{% if bva.unbudgeted %}
+<section class="z-card">
+  <div class="z-card-header">
+    <h2 class="section-title"><i data-lucide="circle-help"></i> Spending without a budget</h2>
+    <span class="small text-secondary">Counted in Spent and Remaining above</span>
+  </div>
   <div class="table-responsive">
-    <table class="table align-middle">
-      <thead>
-        <tr>
-          <th>Category</th>
-          <th class="text-end">Budget</th>
-          <th class="text-end">Actual</th>
-          <th class="text-end">Remaining</th>
-          <th class="text-end">Utilization %</th>
-          <th>Status</th>
-          <th></th>
-        </tr>
-      </thead>
+    <table class="table table-flush align-middle">
+      <thead><tr><th>Category</th><th class="text-end">Spent</th><th>Status</th><th></th></tr></thead>
       <tbody>
-        {% for row in bva.rows %}
-        <tr>
-          <td>{{ row.category }}</td>
-          <td class="text-end">{{ row.budget|inr }}</td>
-          <td class="text-end">{{ row.actual|inr }}</td>
-          <td class="text-end">{{ row.remaining|inr }}</td>
-          <td class="text-end">{{ row.utilization }}%</td>
-          <td><span class="badge {{ row.status|status_badge }}">{{ row.status }}</span></td>
-          <td class="text-end">
-            <a class="btn btn-sm btn-outline-secondary" href="{% url 'finance:budget_edit' row.budget_id %}">Edit</a>
-            <a class="btn btn-sm btn-outline-danger" href="{% url 'finance:budget_delete' row.budget_id %}">Delete</a>
-          </td>
-        </tr>
-        {% empty %}
-        <tr><td colspan="7" class="text-secondary">No budgets for this month.</td></tr>
-        {% endfor %}
         {% for row in bva.unbudgeted %}
         <tr>
-          <td>{{ row.category }}</td>
-          <td class="text-end">—</td>
-          <td class="text-end">{{ row.actual|inr }}</td>
-          <td class="text-end">{{ row.remaining|inr }}</td>
-          <td class="text-end">—</td>
-          <td><span class="badge {{ row.status|status_badge }}">{{ row.status }}</span></td>
-          <td></td>
+          <td><span class="d-inline-flex align-items-center gap-2"><span class="icon-chip sm chip-soft-amber"><i data-lucide="{{ row.category|category_icon }}"></i></span>{{ row.category }}</span></td>
+          <td class="text-end amt-out">{{ row.actual|inr }}</td>
+          <td><span class="{{ row.status|status_badge }}">{{ row.status }}</span></td>
+          <td class="text-end"><a class="btn btn-sm btn-outline-primary" href="{% url 'finance:budget_create' %}"><i data-lucide="plus"></i> Set budget</a></td>
         </tr>
         {% endfor %}
       </tbody>
     </table>
   </div>
-</div>
+</section>
+{% endif %}
 {% endblock %}

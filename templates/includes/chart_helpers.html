@@ -1,0 +1,53 @@
+<script>
+  /* Shared Chart.js styling for Zuuvi. All figures come from the server; this file only formats them. */
+  window.ZuuviCharts = (function () {
+    var inrFull = new Intl.NumberFormat("en-IN", { style: "currency", currency: "INR", maximumFractionDigits: 0 });
+    function compact(v) {
+      var a = Math.abs(v), s = v < 0 ? "-" : "";
+      if (a >= 1e7) return s + "₹" + +(a / 1e7).toFixed(2) + "Cr";
+      if (a >= 1e5) return s + "₹" + +(a / 1e5).toFixed(2) + "L";
+      if (a >= 1e3) return s + "₹" + +(a / 1e3).toFixed(1) + "K";
+      return s + "₹" + a;
+    }
+    if (window.Chart) {
+      Chart.defaults.font.family = "Inter, system-ui, sans-serif";
+      Chart.defaults.font.size = 12;
+      Chart.defaults.color = "#718096";
+      Chart.defaults.borderColor = "#E5EAF1";
+    }
+    var tooltip = {
+      backgroundColor: "#142B4B",
+      padding: 10,
+      cornerRadius: 8,
+      titleFont: { weight: "600" },
+      callbacks: { label: function (c) { return " " + (c.dataset.label || c.label) + ": " + inrFull.format(c.parsed.y !== undefined ? c.parsed.y : c.parsed); } }
+    };
+    function lineOptions(extra) {
+      return Object.assign({
+        responsive: true,
+        maintainAspectRatio: false,
+        interaction: { mode: "index", intersect: false },
+        plugins: { legend: { display: false }, tooltip: tooltip },
+        scales: {
+          x: { grid: { display: false } },
+          y: { beginAtZero: true, ticks: { callback: compact, maxTicksLimit: 6 }, grid: { color: "#EEF2F7" }, border: { display: false } }
+        }
+      }, extra || {});
+    }
+    function sparklines(trend) {
+      if (!window.Chart) return;
+      var colors = { income: "#16A36A", expenses: "#E5484D", net: "#16A36A" };
+      document.querySelectorAll("canvas[data-spark]").forEach(function (el) {
+        var key = el.dataset.spark;
+        var data = trend.map(function (r) { return r[key]; });
+        if (data.filter(function (v) { return v !== 0; }).length < 2) { el.remove(); return; }
+        new Chart(el, {
+          type: "line",
+          data: { labels: data.map(function (_, i) { return i; }), datasets: [{ data: data, borderColor: colors[key], borderWidth: 2, pointRadius: 0, tension: 0.4, fill: false }] },
+          options: { responsive: false, animation: false, events: [], plugins: { legend: { display: false }, tooltip: { enabled: false } }, scales: { x: { display: false }, y: { display: false } } }
+        });
+      });
+    }
+    return { compact: compact, inr: inrFull.format, tooltip: tooltip, lineOptions: lineOptions, sparklines: sparklines };
+  })();
+</script>

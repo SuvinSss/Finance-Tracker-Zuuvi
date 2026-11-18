@@ -94,6 +94,27 @@ def _csv_response(filename: str, headers: list[str], rows: list[list]):
     return response
 
 
+def _shift_month(year: int, month: int, offset: int) -> tuple[int, int]:
+    index = year * 12 + (month - 1) + offset
+    return index // 12, index % 12 + 1
+
+
+def _percent_change(current, previous):
+    """Change vs the previous period, or None when there is nothing reliable to compare with."""
+    if previous is None or previous == 0:
+        return None
+    change = (current - previous) / abs(previous) * 100
+    return round(float(change), 1)
+
+
+def _greeting(now) -> str:
+    if now.hour < 12:
+        return "Good morning"
+    if now.hour < 17:
+        return "Good afternoon"
+    return "Good evening"
+
+
 @login_required
 def dashboard(request):
     year, month = get_selected_period(request)
@@ -105,13 +126,33 @@ def dashboard(request):
     ]
     recent = (
         Transaction.objects.select_related("category", "account")
-        .order_by("-date", "-id")[:8]
+        .order_by("-date", "-id")[:6]
     )
     estimate = next_month_run_estimate(year, month)
-    chart = {
-        "income": str(summary["total_income"]),
-        "expenses": str(summary["total_expenses"]),
+
+    # Six-month income/expense trend ending at the selected month (existing service, transfers excluded).
+    trend = []
+    for offset in range(-5, 1):
+        y, m = _shift_month(year, month, offset)
+        totals = income_expense_totals(y, m)
+        trend.append(
+            {
+                "label": f"{month_name(m)[:3]} {str(y)[2:]}",
+                "income": float(totals["income"]),
+                "expenses": float(totals["expenses"]),
+                "net": float(totals["net_cash_flow"]),
+            }
+        )
+    prev_year, prev_month = _shift_month(year, month, -1)
+    previous = income_expense_totals(prev_year, prev_month)
+    has_previous = previous["income"] != 0 or previous["expenses"] != 0
+    prev_month_label = month_name(prev_month)
+    changes = {
+        "income": _percent_change(summary["total_income"], previous["income"]) if has_previous else None,
+        "expenses": _percent_change(summary["total_expenses"], previous["expenses"]) if has_previous else None,
+        "net": _percent_change(summary["net_cash_flow"], previous["net_cash_flow"]) if has_previous else None,
     }
+
     return render(
         request,
         "finance/dashboard.html",
@@ -121,8 +162,16 @@ def dashboard(request):
             "accounts": accounts,
             "recent": recent,
             "estimate": estimate,
-            "chart": chart,
             "emi": emi_reminders(year, month),
+            "trend": trend,
+            "changes": changes,
+            "prev_month_label": prev_month_label,
+            "greeting": _greeting(timezone.localtime()),
+            "budget_used_pct": (
+                round(float(bva["total_actual"]) / float(bva["total_budget"]) * 100)
+                if bva["total_budget"] > 0
+                else None
+            ),
         },
     )
 
@@ -189,6 +238,8 @@ def transaction_list(request):
 @login_required
 def transaction_create(request):
     initial = {"date": timezone.localdate()}
+    if request.GET.get("entry_type") in {Transaction.DEBIT, Transaction.CREDIT}:
+        initial["entry_type"] = request.GET["entry_type"]
     form = TransactionForm(request.POST or None, request.FILES or None, initial=initial)
     if request.method == "POST" and form.is_valid():
         form.save()
