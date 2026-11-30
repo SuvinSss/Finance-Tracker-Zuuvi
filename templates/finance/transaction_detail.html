@@ -31,7 +31,7 @@
       <dt>Description</dt><dd>{{ txn.description }}</dd>
       <dt>Reference</dt><dd>{{ txn.reference_number|default:"—" }}</dd>
       <dt>Notes</dt><dd>{{ txn.notes|default:"—"|linebreaksbr }}</dd>
-      <dt>Receipt</dt><dd>{% if txn.receipt %}<a href="{{ txn.receipt.url }}" target="_blank" rel="noopener"><i data-lucide="paperclip" class="icon-sm"></i> View receipt</a>{% else %}—{% endif %}</dd>
+      <dt>Receipt</dt><dd>{% if txn.receipt %}<a href="{% url 'finance:receipt_download' txn.pk %}" target="_blank" rel="noopener"><i data-lucide="paperclip" class="icon-sm"></i> View receipt</a>{% else %}—{% endif %}</dd>
     </dl>
   </div>
   <div class="form-actions">

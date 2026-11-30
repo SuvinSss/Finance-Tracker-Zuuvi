@@ -1,18 +1,20 @@
 import csv
 from datetime import date, timedelta
 
+from django.conf import settings
 from django.contrib import messages
 from django.contrib.auth.decorators import login_required
 from django.contrib.auth.views import LoginView, LogoutView
 from django.core.paginator import Paginator
 from django.db.models import Q, Sum
-from django.http import Http404, HttpResponse
+from django.http import FileResponse, Http404, HttpResponse
 from django.shortcuts import get_object_or_404, redirect, render
 from django.urls import reverse, reverse_lazy
 from django.utils.http import url_has_allowed_host_and_scheme
 from django.utils import timezone
 from django.views.decorators.http import require_POST
 
+from .access import permitted_return_url
 from .forms import (
     AccountForm,
     BudgetForm,
@@ -96,9 +98,34 @@ class OwnerLoginView(LoginView):
     authentication_form = StyledAuthenticationForm
     redirect_authenticated_user = True
 
+    def get_context_data(self, **kwargs):
+        context = super().get_context_data(**kwargs)
+        context["public_signup"] = settings.TRACKER_PUBLIC_SIGNUP
+        return context
+
+    def get_success_url(self):
+        target = self.get_redirect_url()
+        if target and permitted_return_url(self.request.user, target):
+            return target
+        return self.get_default_redirect_url()
+
 
 class OwnerLogoutView(LogoutView):
     next_page = reverse_lazy("login")
+
+
+@login_required
+def receipt_download(request, pk):
+    txn = get_object_or_404(Transaction, pk=pk)
+    if not txn.receipt:
+        raise Http404
+    try:
+        receipt = txn.receipt.open("rb")
+    except FileNotFoundError as exc:
+        raise Http404 from exc
+    response = FileResponse(receipt, as_attachment=True)
+    response["Cache-Control"] = "private, no-store"
+    return response
 
 
 def _csv_response(filename: str, headers: list[str], rows: list[list]):

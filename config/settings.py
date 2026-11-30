@@ -35,6 +35,7 @@ MIDDLEWARE = [
     "django.middleware.common.CommonMiddleware",
     "django.middleware.csrf.CsrfViewMiddleware",
     "django.contrib.auth.middleware.AuthenticationMiddleware",
+    "finance.access.FinanceAccessMiddleware",
     "django.contrib.messages.middleware.MessageMiddleware",
     "django.middleware.clickjacking.XFrameOptionsMiddleware",
 ]
@@ -99,7 +100,7 @@ STORAGES = {
 DEFAULT_AUTO_FIELD = "django.db.models.BigAutoField"
 
 LOGIN_URL = "login"
-LOGIN_REDIRECT_URL = "finance:dashboard"
+LOGIN_REDIRECT_URL = "finance:personal_dashboard"
 LOGOUT_REDIRECT_URL = "login"
 
 SESSION_COOKIE_HTTPONLY = True
@@ -124,8 +125,20 @@ MESSAGE_TAGS = {
     message_constants.ERROR: "danger",
 }
 
+TRACKER_PUBLIC_SIGNUP = os.environ.get("TRACKER_PUBLIC_SIGNUP") == "1"
+TRACKER_PUBLIC_URL = os.environ.get("TRACKER_PUBLIC_URL", "")
+DEFAULT_FROM_EMAIL = os.environ.get("TRACKER_FROM_EMAIL", "webmaster@localhost")
 MAILERS = {
     "default": {
-        "BACKEND": "django.core.mail.backends.console.EmailBackend",
+        "BACKEND": "django.core.mail.backends.smtp.EmailBackend",
+        "OPTIONS": {
+            "host": os.environ.get("TRACKER_SMTP_HOST", "localhost"),
+            "port": int(os.environ.get("TRACKER_SMTP_PORT", "587")),
+            "username": os.environ.get("TRACKER_SMTP_USERNAME", ""),
+            "password": os.environ.get("TRACKER_SMTP_PASSWORD", ""),
+            "use_tls": os.environ.get("TRACKER_SMTP_TLS", "1") == "1",
+            "use_ssl": os.environ.get("TRACKER_SMTP_SSL", "0") == "1",
+            "timeout": 10,
+        },
     },
 }

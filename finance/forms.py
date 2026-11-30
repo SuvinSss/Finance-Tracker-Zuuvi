@@ -4,6 +4,7 @@ from decimal import Decimal
 from django import forms
 from django.contrib.auth.forms import AuthenticationForm
 from django.core.exceptions import ValidationError
+from django.urls import reverse
 
 from .models import (
     Account,
@@ -91,6 +92,18 @@ class AccountForm(forms.ModelForm):
         }
 
 
+class ReceiptInput(forms.ClearableFileInput):
+    template_name = "finance/widgets/receipt.html"
+
+    def get_context(self, name, value, attrs):
+        context = super().get_context(name, value, attrs)
+        if context["widget"]["is_initial"]:
+            context["widget"]["download_url"] = reverse(
+                "finance:receipt_download", args=[value.instance.pk]
+            )
+        return context
+
+
 class TransactionForm(forms.ModelForm):
     class Meta:
         model = Transaction
@@ -114,7 +127,7 @@ class TransactionForm(forms.ModelForm):
             "description": forms.TextInput(attrs={"class": "form-control"}),
             "reference_number": forms.TextInput(attrs={"class": "form-control"}),
             "notes": forms.Textarea(attrs={"class": "form-control", "rows": 3}),
-            "receipt": forms.ClearableFileInput(attrs={"class": "form-control"}),
+            "receipt": ReceiptInput(attrs={"class": "form-control"}),
         }
 
     def __init__(self, *args, **kwargs):

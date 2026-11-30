@@ -1,5 +1,6 @@
 from django.utils.functional import cached_property
 
+from .access import business_enabled
 from .models import CompanySettings
 from .period import MONTH_CHOICES, get_selected_period, month_name
 from .services import EMI_DUE, budget_vs_actual, emi_reminders, year_choices
@@ -9,7 +10,7 @@ def company_settings(request):
     if not request.user.is_authenticated:
         return {}
     settings = CompanySettings.get_solo()
-    return {"company": settings}
+    return {"company": settings, "business_enabled": business_enabled(request.user)}
 
 
 def selected_period(request):
@@ -102,4 +103,6 @@ def alerts(request):
     if not request.user.is_authenticated:
         return {}
     year, month = get_selected_period(request)
+    if not business_enabled(request.user):
+        return {}
     return {"alerts": _Alerts(year, month)}

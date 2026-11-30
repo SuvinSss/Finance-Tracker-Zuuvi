@@ -1,0 +1,14 @@
+﻿{% extends "base.html" %}
+{% block title %}Account settings{% endblock %}
+{% block heading %}Account settings{% endblock %}
+{% block subtitle %}Choose which dashboards you use.{% endblock %}
+{% block content %}
+{% if profile.business_enabled %}
+<p>Your account has access to both dashboards.</p>
+{% else %}
+<form method="post">
+  {% csrf_token %}
+  <button class="btn btn-primary" type="submit">Enable Business Dashboard</button>
+</form>
+{% endif %}
+{% endblock %}

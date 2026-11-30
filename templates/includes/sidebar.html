@@ -1,7 +1,7 @@
 {% load money_tags %}
 <aside class="sidebar" aria-label="Main navigation">
   <div class="sidebar-inner">
-    <a class="brand z-link-plain" href="{% url 'finance:dashboard' %}">
+    <a class="brand z-link-plain" href="{% url 'finance:personal_dashboard' %}">
       <span class="brand-mark" aria-hidden="true">{{ company.company_name|default:"Zuuvi"|first|upper }}</span>
       <span class="brand-text">
         <span class="brand-name d-block">{{ company.company_name|default:"Zuuvi" }}</span>
@@ -11,6 +11,7 @@
 
     {% with url_name=request.resolver_match.url_name|default:"" %}
     <nav class="nav flex-column">
+      {% if business_enabled %}
       <a class="nav-link {% if url_name == 'dashboard' %}active{% endif %}" href="{% url 'finance:dashboard' %}" title="Dashboard"><i data-lucide="layout-dashboard"></i><span>Dashboard</span></a>
       <a class="nav-link {% if 'personal' not in url_name %}{% if 'transaction' in url_name or 'transfer' in url_name %}active{% endif %}{% endif %}" href="{% url 'finance:transaction_list' %}" title="Transactions"><i data-lucide="arrow-left-right"></i><span>Transactions</span></a>
       <a class="nav-link {% if 'budget' in url_name %}active{% endif %}" href="{% url 'finance:budget_list' %}" title="Budgets"><i data-lucide="pie-chart"></i><span>Budgets</span></a>
@@ -20,6 +21,7 @@
       <a class="nav-link {% if url_name == 'reports' %}active{% endif %}" href="{% url 'finance:reports' %}" title="Reports"><i data-lucide="bar-chart-3"></i><span>Reports</span></a>
       <a class="nav-link {% if 'personal' not in url_name and 'category' in url_name %}active{% endif %}" href="{% url 'finance:category_list' %}" title="Categories"><i data-lucide="tag"></i><span>Categories</span></a>
 
+      {% endif %}
       <div class="nav-section">Personal</div>
       <a class="nav-link {% if url_name == 'personal_dashboard' %}active{% endif %}" href="{% url 'finance:personal_dashboard' %}" title="Personal dashboard"><i data-lucide="user-round"></i><span>Personal Dashboard</span></a>
       <a class="nav-link {% if 'personal' in url_name and 'transaction' in url_name %}active{% endif %}" href="{% url 'finance:personal_transaction_list' %}" title="Personal transactions"><i data-lucide="receipt"></i><span>Personal Transactions</span></a>
@@ -30,7 +32,8 @@
       <a class="nav-link {% if 'personal' in url_name and 'category' in url_name %}active{% endif %}" href="{% url 'finance:personal_category_list' %}" title="Personal categories"><i data-lucide="tags"></i><span>Personal Categories</span></a>
 
       <div class="nav-section">System</div>
-      <a class="nav-link {% if url_name == 'settings' %}active{% endif %}" href="{% url 'finance:settings' %}" title="Settings"><i data-lucide="settings"></i><span>Settings</span></a>
+      <a class="nav-link" href="{% url 'finance:account_preferences' %}">Account settings</a>
+      {% if business_enabled %}<a class="nav-link {% if url_name == 'settings' %}active{% endif %}" href="{% url 'finance:settings' %}" title="Settings"><i data-lucide="settings"></i><span>Company settings</span></a>{% endif %}
     </nav>
     {% endwith %}
 

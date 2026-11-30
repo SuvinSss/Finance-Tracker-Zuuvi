@@ -2,10 +2,13 @@ import calendar
 from datetime import date, timedelta
 from decimal import Decimal
 
+from django.conf import settings
 from django.core.exceptions import ValidationError
 from django.core.validators import FileExtensionValidator, MaxValueValidator, MinValueValidator, RegexValidator
 from django.db import models
 from django.db.models import Q
+
+from .ownership import AccountOwnedRecord, OwnedRecord, current_owner_id
 
 
 def month_sequence(first: date, count: int) -> list[date]:
@@ -18,7 +21,8 @@ def month_sequence(first: date, count: int) -> list[date]:
     return months
 
 
-class CompanySettings(models.Model):
+class CompanySettings(AccountOwnedRecord):
+    owner = models.OneToOneField(settings.AUTH_USER_MODEL, on_delete=models.CASCADE)
     company_name = models.CharField(max_length=200, default="Zuuvi")
     currency = models.CharField(max_length=8, default="INR")
     financial_year_start_month = models.PositiveSmallIntegerField(
@@ -37,16 +41,12 @@ class CompanySettings(models.Model):
     def __str__(self):
         return self.company_name
 
-    def save(self, *args, **kwargs):
-        self.pk = 1
-        super().save(*args, **kwargs)
-
     def delete(self, *args, **kwargs):
         pass
 
     @classmethod
     def get_solo(cls):
-        obj, _created = cls.objects.get_or_create(pk=1)
+        obj, _created = cls.objects.get_or_create(owner_id=current_owner_id())
         return obj
 
     def clean(self):
@@ -56,7 +56,7 @@ class CompanySettings(models.Model):
             raise ValidationError({"budget_warning_threshold": "Must be between 1 and 100."})
 
 
-class Category(models.Model):
+class Category(AccountOwnedRecord):
     INCOME = "income"
     EXPENSE = "expense"
     TYPE_CHOICES = [
@@ -73,7 +73,7 @@ class Category(models.Model):
         ordering = ["category_type", "name"]
         constraints = [
             models.UniqueConstraint(
-                fields=["name", "category_type"],
+                fields=["owner", "name", "category_type"],
                 name="unique_category_name_type",
             )
         ]
@@ -88,7 +88,7 @@ class Category(models.Model):
         return self.has_transactions() or self.budgets.exists()
 
 
-class Account(models.Model):
+class Account(AccountOwnedRecord):
     BANK = "bank"
     CASH = "cash"
     PETTY_CASH = "petty_cash"
@@ -100,7 +100,7 @@ class Account(models.Model):
         (UPI, "UPI"),
     ]
 
-    name = models.CharField(max_length=100, unique=True)
+    name = models.CharField(max_length=100)
     account_type = models.CharField(max_length=20, choices=TYPE_CHOICES)
     bank_name = models.CharField(max_length=100, blank=True)
     account_number = models.CharField(
@@ -123,6 +123,7 @@ class Account(models.Model):
     is_active = models.BooleanField(default=True)
 
     class Meta:
+        constraints = [models.UniqueConstraint(fields=["owner", "name"], name="unique_account_owner_name")]
         ordering = ["name"]
 
     def __str__(self):
@@ -137,8 +138,8 @@ class Account(models.Model):
         return self.transactions.exists()
 
 
-class Loan(models.Model):
-    name = models.CharField(max_length=100, unique=True, help_text="For example: Delivery van loan")
+class Loan(AccountOwnedRecord):
+    name = models.CharField(max_length=100, help_text="For example: Delivery van loan")
     lender = models.CharField(max_length=100, help_text="Bank or lender name")
     loan_amount = models.DecimalField(
         max_digits=14,
@@ -177,6 +178,7 @@ class Loan(models.Model):
     class Meta:
         ordering = ["name"]
         constraints = [
+            models.UniqueConstraint(fields=["owner", "name"], name="unique_loan_owner_name"),
             models.CheckConstraint(condition=Q(emi_amount__gt=0), name="loan_emi_positive"),
             models.CheckConstraint(condition=Q(emi_day__gte=1, emi_day__lte=28), name="loan_emi_day_valid"),
         ]
@@ -197,7 +199,7 @@ class Loan(models.Model):
         return emi_month.replace(day=self.emi_day)
 
 
-class Transaction(models.Model):
+class Transaction(AccountOwnedRecord):
     DEBIT = "debit"
     CREDIT = "credit"
     ENTRY_CHOICES = [
@@ -309,7 +311,7 @@ class Transaction(models.Model):
             )
 
 
-class PersonalCategory(models.Model):
+class PersonalCategory(AccountOwnedRecord):
     name = models.CharField(max_length=100)
     category_type = models.CharField(max_length=10, choices=Category.TYPE_CHOICES)
     is_active = models.BooleanField(default=True)
@@ -319,7 +321,7 @@ class PersonalCategory(models.Model):
         verbose_name_plural = "Personal categories"
         constraints = [
             models.UniqueConstraint(
-                fields=["name", "category_type"],
+                fields=["owner", "name", "category_type"],
                 name="unique_personal_category_name_type",
             )
         ]
@@ -341,10 +343,10 @@ def _add_months(year: int, month: int, delta: int) -> tuple[int, int]:
     return index // 12, index % 12 + 1
 
 
-class CreditCard(models.Model):
+class CreditCard(AccountOwnedRecord):
     """Owner's personal credit card. Spends are PersonalTransactions; payments/refunds are CreditCardEntries."""
 
-    name = models.CharField(max_length=100, unique=True, help_text="For example: HDFC Millennia")
+    name = models.CharField(max_length=100, help_text="For example: HDFC Millennia")
     issuer = models.CharField(max_length=100, blank=True, verbose_name="Bank / issuer")
     last_four = models.CharField(
         max_length=4,
@@ -392,6 +394,7 @@ class CreditCard(models.Model):
     class Meta:
         ordering = ["-is_active", "name"]
         constraints = [
+            models.UniqueConstraint(fields=["owner", "name"], name="unique_creditcard_owner_name"),
             models.CheckConstraint(condition=Q(credit_limit__gt=0), name="credit_card_limit_positive"),
             models.CheckConstraint(condition=Q(bill_day__gte=1, bill_day__lte=31), name="credit_card_bill_day_valid"),
             models.CheckConstraint(condition=Q(due_day__gte=1, due_day__lte=31), name="credit_card_due_day_valid"),
@@ -448,7 +451,7 @@ class CreditCard(models.Model):
             self.save(update_fields=["opening_balance_date", "updated_at"])
 
 
-class PersonalTransaction(models.Model):
+class PersonalTransaction(AccountOwnedRecord):
     """Owner's personal income/expense entry. Kept apart from company accounts, budgets and reports."""
 
     CASH = "cash"
@@ -517,7 +520,8 @@ class PersonalTransaction(models.Model):
             raise ValidationError({"category": "Income must use an income category."})
 
 
-class CreditCardEntry(models.Model):
+class CreditCardEntry(OwnedRecord):
+    owner_lookup = "card__owner_id"
     """A bill payment or refund/cashback on a credit card. Frees up limit; not counted as income or expense."""
 
     PAYMENT = "payment"
@@ -550,7 +554,7 @@ class CreditCardEntry(models.Model):
         return f"{self.date} {self.get_kind_display()} {self.amount} ({self.card.name})"
 
 
-class PersonalDebt(models.Model):
+class PersonalDebt(AccountOwnedRecord):
     """Money the owner lent to someone, or borrowed from a person or bank. Kept apart from income/expense."""
 
     LENT = "lent"
@@ -678,7 +682,8 @@ class PersonalDebt(models.Model):
         return month.replace(day=self.installment_day)
 
 
-class PersonalDebtPayment(models.Model):
+class PersonalDebtPayment(OwnedRecord):
+    owner_lookup = "debt__owner_id"
     """Money received back (for a lent record) or paid back (for a borrowed record)."""
 
     debt = models.ForeignKey(PersonalDebt, on_delete=models.CASCADE, related_name="payments")
@@ -710,7 +715,7 @@ class PersonalDebtPayment(models.Model):
             raise ValidationError({"amount": "Amount must be greater than zero."})
 
 
-class Reminder(models.Model):
+class Reminder(AccountOwnedRecord):
     """
     A due date the owner adds by hand (GST filing, rent, insurance...), shown on the business or
     personal dashboard a few days before it falls due. Recurring reminders roll forward when done.
@@ -794,7 +799,7 @@ class Reminder(models.Model):
             self.save(update_fields=["is_done", "anchor_day", "updated_at"])
 
 
-class Budget(models.Model):
+class Budget(AccountOwnedRecord):
     """
     A planned amount for one expense category over one week, month or year.
 
@@ -908,3 +913,30 @@ class Budget(models.Model):
                 raise ValidationError({"category": "Budgets can only be created for expense categories."})
         if self.amount is not None and self.amount <= 0:
             raise ValidationError({"amount": "Budget amount must be greater than zero."})
+
+class TrackerProfile(models.Model):
+    """Dashboard access and email verification for a tracker account."""
+
+    user = models.OneToOneField(
+        settings.AUTH_USER_MODEL, on_delete=models.CASCADE, related_name="tracker_profile"
+    )
+    normalized_email = models.CharField(max_length=254, unique=True, null=True, blank=True)
+    business_enabled = models.BooleanField(default=False)
+    pending_verification = models.BooleanField(default=False)
+    verification_digest = models.CharField(max_length=64, blank=True)
+    verification_expires_at = models.DateTimeField(null=True, blank=True)
+
+
+class RegistrationRateLimit(models.Model):
+    """Count attempts within a fixed time window across application workers."""
+
+    key = models.CharField(max_length=64)
+    window_start = models.DateTimeField()
+    attempts = models.PositiveIntegerField(default=0)
+
+    class Meta:
+        constraints = [
+            models.UniqueConstraint(
+                fields=["key", "window_start"], name="unique_registration_rate_window"
+            )
+        ]

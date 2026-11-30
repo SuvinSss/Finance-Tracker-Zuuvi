@@ -28,16 +28,14 @@ This is not a public customer website and it does not connect to real banks.
 cd "c:\Arun\Work Zuuvi\Zuuvi Finance Tracker"
 python -m pip install -r requirements.txt
 python manage.py migrate
-python manage.py seed_defaults
 python manage.py createsuperuser
+python manage.py seed_defaults --username YOUR_ADMIN_USERNAME
 python manage.py runserver
 ```
 
 Open [http://127.0.0.1:8000/](http://127.0.0.1:8000/) and sign in with the administrator account.
 
-`seed_defaults` creates suggested income/expense categories, sample account names (SBI, HDFC, Cash, Petty Cash, UPI), and company settings. You can change or deactivate these later. Set each account’s opening balance to match your books.
-
-Additional staff users can be added later from Django Admin (`/admin/`) using the same login system.
+Run `seed_defaults --username YOUR_ADMIN_USERNAME` to provision starter categories and both dashboards for the new superuser. Signup accounts get starter categories automatically. Add accounts and opening balances from the Business Dashboard.
 
 ## Run tests
 
@@ -47,7 +45,7 @@ python manage.py test finance
 
 ## Deploying (PythonAnywhere)
 
-Production runs on a free PythonAnywhere account (`https://<username>.pythonanywhere.com`) using SQLite on PythonAnywhere's disk. Uploaded receipts live in `media/` next to the database and are only served to signed-in users (do **not** add a public `/media/` static mapping).
+Production runs on a free PythonAnywhere account (`https://<username>.pythonanywhere.com`) using SQLite on PythonAnywhere's disk. Uploaded receipts live in `media/` next to the database and are downloaded through the owner-checked transaction receipt endpoint. Remove any `/media/` mapping and keep `MEDIA_ROOT` outside all web server or CDN public paths.
 
 Production settings come from the WSGI file on PythonAnywhere, which loads `~/.zuuvi_env` (holds `DJANGO_SECRET_KEY`, never committed) and sets `DJANGO_DEBUG=False` and `DJANGO_ALLOWED_HOSTS`. "Force HTTPS" is switched on in the Web tab.
 
@@ -64,6 +62,15 @@ It pulls the code, installs requirements, runs migrations and `collectstatic`, a
 **Backups:** download `db.sqlite3` (and `media/`) from the Files tab now and then.
 
 Git workflow: work on a `feature/<name>` branch, run the tests, then merge into `main` and run the deploy script. To roll back, `git revert` the change, push, and deploy again.
+
+## Upgrade a legacy database and enable public signup
+
+1. Put the app in maintenance mode and stop writes. Back up SQLite with its backup API or take a consistent database snapshot, and make a separate copy of the private receipt directory. Verify both backups can be restored. Rehearse on copies first. To restore, stop writes again and restore the matching database and receipt snapshots with the previous application version.
+2. Set `ZUUVI_LEGACY_OWNER` to the existing active owner's exact username, then run `python manage.py migrate`. Keep `0009_reminder` recorded as applied if it was already applied. Blank legacy email addresses are allowed. Resolve any case-insensitive duplicate nonblank addresses explicitly before retrying. The migration validates the owner and email addresses before assigning finance rows.
+3. Reconcile row counts, IDs, balances and reminder data with the backup. As the owner, verify both dashboards and an existing receipt download. As a second account, confirm that same receipt endpoint returns 404. Confirm requests to the old raw receipt URL are blocked by the host even when signed in.
+4. Set the canonical HTTPS `TRACKER_PUBLIC_URL`, `TRACKER_FROM_EMAIL`, `TRACKER_SMTP_HOST`, `TRACKER_SMTP_PORT`, and provider credentials via `TRACKER_SMTP_USERNAME` and `TRACKER_SMTP_PASSWORD`. STARTTLS defaults on. For implicit TLS set `TRACKER_SMTP_TLS=0` and `TRACKER_SMTP_SSL=1`.
+5. Leave `TRACKER_PUBLIC_SIGNUP` unset. From the management shell run `python manage.py create_pending_tracker_account --username TEST_USERNAME --name "Activation Test" --email TEST_EMAIL`. The command prompts for a password. Check the delivered email, open the link, confirm on the verification page, then sign in. If delivery fails, correct the mail configuration and use **Resend activation email**.
+6. After those checks pass, set `TRACKER_PUBLIC_SIGNUP=1` and reload the app. Clearing the setting closes registration. Pending accounts can still confirm an existing link or request a new one.
 
 ## Business rules
 

@@ -63,6 +63,11 @@ from .services import (
 class FinanceBaseTestCase(TestCase):
     def setUp(self):
         self.user = User.objects.create_user(username="owner", password="test-pass-123")
+        from .models import TrackerProfile
+        from .ownership import finance_owner
+
+        TrackerProfile.objects.create(user=self.user, business_enabled=True)
+        self.enterContext(finance_owner(self.user.pk))
         self.expense_fuel = Category.objects.create(name="Fuel", category_type=Category.EXPENSE)
         self.expense_salary = Category.objects.create(name="Salaries", category_type=Category.EXPENSE)
         self.expense_rent = Category.objects.create(name="Office Rent", category_type=Category.EXPENSE)
@@ -116,7 +121,7 @@ class AuthTests(FinanceBaseTestCase):
 
         response = self.client.post(reverse("login"), {"username": "owner", "password": "test-pass-123"})
         self.assertEqual(response.status_code, 302)
-        self.assertEqual(response.url, reverse("finance:dashboard"))
+        self.assertEqual(response.url, reverse("finance:personal_dashboard"))
 
     def test_protected_pages_require_login(self):
         for name in [
@@ -620,7 +625,10 @@ class PersonalTests(FinanceBaseTestCase):
         txn.save()
         return txn
 
-    def test_default_categories_seeded_by_migration(self):
+    def test_default_categories_seeded_for_account(self):
+        from .management.commands.seed_defaults import seed_categories
+
+        seed_categories(business_enabled=False)
         self.assertTrue(PersonalCategory.objects.filter(name="Groceries", category_type=Category.EXPENSE).exists())
 
     def test_category_must_match_entry_type(self):

@@ -1,12 +1,13 @@
 from django.urls import path
 
-from . import views
+from . import registration, views
 
 app_name = "finance"
 
 urlpatterns = [
     path("", views.dashboard, name="dashboard"),
     path("transactions/", views.transaction_list, name="transaction_list"),
+    path("transactions/<int:pk>/receipt/", views.receipt_download, name="receipt_download"),
     path("transactions/add/", views.transaction_create, name="transaction_create"),
     path("transactions/<int:pk>/", views.transaction_detail, name="transaction_detail"),
     path("transactions/<int:pk>/edit/", views.transaction_edit, name="transaction_edit"),
@@ -40,6 +41,7 @@ urlpatterns = [
     path("reminders/<int:pk>/reopen/", views.reminder_reopen, name="reminder_reopen"),
     path("reminders/<int:pk>/delete/", views.reminder_delete, name="reminder_delete"),
     path("reports/", views.reports, name="reports"),
+    path("account-settings/", registration.account_preferences, name="account_preferences"),
     path("settings/", views.settings_view, name="settings"),
     path("personal/", views.personal_dashboard, name="personal_dashboard"),
     path("personal/transactions/", views.personal_transaction_list, name="personal_transaction_list"),
