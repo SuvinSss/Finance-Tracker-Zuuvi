@@ -18,22 +18,33 @@
 
 <div class="row g-3 mb-3">
   <div class="col-md-4">
-    <div class="card summary-card {% if is_lent %}tile-income{% else %}tile-expense{% endif %} p-3 h-100">
-      <div class="label">{% if is_lent %}Others owe you{% else %}You owe{% endif %}</div>
-      <div class="value {% if is_lent %}accent-income{% else %}accent-expense{% endif %}">{% if is_lent %}{{ summary.receivable|inr }}{% else %}{{ summary.payable|inr }}{% endif %}</div>
-      <div class="small text-secondary">{{ summary.open_count }} open record{{ summary.open_count|pluralize }}</div>
+    <div class="stat-card">
+      <span class="icon-chip {% if is_lent %}chip-green{% else %}chip-red{% endif %}"><i data-lucide="{% if is_lent %}arrow-down-left{% else %}arrow-up-right{% endif %}"></i></span>
+      <div class="stat-body">
+        <div class="stat-label">{% if is_lent %}Others owe you{% else %}You owe{% endif %}</div>
+        <div class="stat-value {% if is_lent %}amt-in{% else %}amt-out{% endif %}">{% if is_lent %}{{ summary.receivable|inr }}{% else %}{{ summary.payable|inr }}{% endif %}</div>
+        <div class="stat-foot">{{ summary.open_count }} open record{{ summary.open_count|pluralize }}</div>
+      </div>
     </div>
   </div>
   <div class="col-md-4">
-    <div class="card summary-card tile-balance p-3 h-100">
-      <div class="label">{% if is_lent %}Received back so far{% else %}Paid back so far{% endif %}</div>
-      <div class="value">{{ summary.total_paid|inr }}</div>
+    <div class="stat-card">
+      <span class="icon-chip chip-blue"><i data-lucide="hand-coins"></i></span>
+      <div class="stat-body">
+        <div class="stat-label">{% if is_lent %}Received back so far{% else %}Paid back so far{% endif %}</div>
+        <div class="stat-value">{{ summary.total_paid|inr }}</div>
+        <div class="stat-foot">All records</div>
+      </div>
     </div>
   </div>
   <div class="col-md-4">
-    <div class="card summary-card {% if summary.overdue_count %}tile-negative{% else %}tile-balance{% endif %} p-3 h-100">
-      <div class="label">Overdue records</div>
-      <div class="value {% if summary.overdue_count %}accent-warn{% endif %}">{{ summary.overdue_count }}</div>
+    <div class="stat-card">
+      <span class="icon-chip {% if summary.overdue_count %}chip-soft-red{% else %}chip-soft-green{% endif %}"><i data-lucide="alarm-clock"></i></span>
+      <div class="stat-body">
+        <div class="stat-label">Overdue records</div>
+        <div class="stat-value {% if summary.overdue_count %}amt-out{% endif %}">{{ summary.overdue_count }}</div>
+        <div class="stat-foot">{% if summary.overdue_count %}Needs attention{% else %}Nothing overdue{% endif %}</div>
+      </div>
     </div>
   </div>
 </div>

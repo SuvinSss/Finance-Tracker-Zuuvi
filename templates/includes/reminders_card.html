@@ -1,0 +1,63 @@
+{% load money_tags %}
+{% comment %}
+  "Upcoming due dates" card. Needs `reminders` (from services.upcoming_reminders),
+  `reminder_scope` ("business" / "personal") and `reminder_lead_days`.
+  Items appear `reminder_lead_days` days before they fall due and stay until paid or done.
+{% endcomment %}
+<section class="z-card reminders-card mb-3" aria-labelledby="reminders-title-{{ reminder_scope }}">
+  <div class="z-card-header">
+    <h2 class="section-title" id="reminders-title-{{ reminder_scope }}">
+      <i data-lucide="bell-ring"></i> Upcoming due dates
+      {% if reminders %}<span class="pill {% if reminders.0.state == 'overdue' %}pill-danger{% else %}pill-warning{% endif %} ms-1">{{ reminders|length }}</span>{% endif %}
+    </h2>
+    <div class="d-flex gap-1">
+      <a class="btn btn-sm btn-ghost" href="{% url 'finance:reminder_create' %}?scope={{ reminder_scope }}"><i data-lucide="plus"></i> Add</a>
+      <a class="btn btn-sm btn-ghost" href="{% url 'finance:reminder_list' %}?scope={{ reminder_scope }}">Manage <i data-lucide="arrow-right"></i></a>
+    </div>
+  </div>
+  <div class="z-card-body pt-1">
+    {% for r in reminders %}
+    <div class="reminder-row is-{{ r.state }}">
+      <span class="icon-chip sm {% if r.state == 'overdue' %}chip-soft-red{% elif r.state == 'today' %}chip-soft-amber{% else %}chip-soft-blue{% endif %}">
+        <i data-lucide="{% if r.kind == 'emi' %}hand-coins{% elif r.kind == 'card' %}credit-card{% elif r.kind == 'debt' %}{% if r.debt.is_lent %}arrow-down-left{% else %}arrow-up-right{% endif %}{% else %}bell{% endif %}"></i>
+      </span>
+      <div class="rr-main">
+        <div class="rr-title">{{ r.title }}</div>
+        <div class="rr-sub">
+          {{ r.subtitle }} · Due {{ r.due_date|date:"d M Y" }}
+        </div>
+      </div>
+      <div class="rr-meta">
+        {% if r.amount is not None %}<div class="rr-amount tabular">{{ r.amount|inr }}</div>{% endif %}
+        {% if r.state == "overdue" %}
+          <span class="pill pill-danger">Overdue by {{ r.days_overdue }} day{{ r.days_overdue|pluralize }}</span>
+        {% elif r.state == "today" %}
+          <span class="pill pill-warning">Due today</span>
+        {% else %}
+          <span class="pill pill-info">In {{ r.days_left }} day{{ r.days_left|pluralize }}</span>
+        {% endif %}
+      </div>
+      <div class="rr-action">
+        {% if r.kind == "emi" %}
+          <a class="btn btn-sm {% if r.state == 'overdue' %}btn-danger{% else %}btn-outline-primary{% endif %}" href="{% url 'finance:emi_pay' r.loan.pk %}?month={{ r.emi_month|date:'Y-m' }}">Pay</a>
+        {% elif r.kind == "card" %}
+          <a class="btn btn-sm {% if r.state == 'overdue' %}btn-danger{% else %}btn-outline-primary{% endif %}" href="{% url 'finance:personal_card_txn_create' r.card.pk %}?kind=payment">Pay bill</a>
+        {% elif r.kind == "debt" %}
+          <a class="btn btn-sm {% if r.state == 'overdue' %}btn-danger{% else %}btn-outline-primary{% endif %}" href="{% url 'finance:personal_debt_payment_create' r.debt.pk %}">{% if r.debt.is_lent %}Record received{% else %}Record payment{% endif %}</a>
+        {% else %}
+          <form method="post" action="{% url 'finance:reminder_done' r.reminder.pk %}">
+            {% csrf_token %}
+            <input type="hidden" name="next" value="{{ request.get_full_path }}">
+            <button class="btn btn-sm {% if r.state == 'overdue' %}btn-danger{% else %}btn-outline-primary{% endif %}" type="submit"><i data-lucide="check"></i> Done</button>
+          </form>
+        {% endif %}
+      </div>
+    </div>
+    {% empty %}
+    <div class="empty-state py-3">
+      <div class="es-icon"><i data-lucide="calendar-check"></i></div>
+      <p class="mb-0">Nothing due in the next {{ reminder_lead_days }} days. Items show here {{ reminder_lead_days }} days before their due date.</p>
+    </div>
+    {% endfor %}
+  </div>
+</section>

@@ -12,31 +12,44 @@
 </div>
 
 <div class="row g-3 mb-3">
-  <div class="col-md-6 col-xl-3">
-    <div class="card summary-card tile-expense p-3 h-100">
-      <div class="label">Total outstanding</div>
-      <div class="value accent-expense">{{ summary.total_outstanding|inr }}</div>
-      <div class="small text-secondary">{{ summary.count }} active card{{ summary.count|pluralize }}</div>
+  <div class="col-sm-6 col-xl-3">
+    <div class="stat-card">
+      <span class="icon-chip chip-red"><i data-lucide="credit-card"></i></span>
+      <div class="stat-body">
+        <div class="stat-label">Total outstanding</div>
+        <div class="stat-value amt-out">{{ summary.total_outstanding|inr }}</div>
+        <div class="stat-foot">{{ summary.count }} active card{{ summary.count|pluralize }}</div>
+      </div>
     </div>
   </div>
-  <div class="col-md-6 col-xl-3">
-    <div class="card summary-card tile-income p-3 h-100">
-      <div class="label">Available limit</div>
-      <div class="value accent-income">{{ summary.total_available|inr }}</div>
-      <div class="small text-secondary">of {{ summary.total_limit|inr }} total limit</div>
+  <div class="col-sm-6 col-xl-3">
+    <div class="stat-card">
+      <span class="icon-chip chip-green"><i data-lucide="wallet"></i></span>
+      <div class="stat-body">
+        <div class="stat-label">Available limit</div>
+        <div class="stat-value amt-in">{{ summary.total_available|inr }}</div>
+        <div class="stat-foot">of {{ summary.total_limit|inr }} total limit</div>
+      </div>
     </div>
   </div>
-  <div class="col-md-6 col-xl-3">
-    <div class="card summary-card tile-balance p-3 h-100">
-      <div class="label">Bills to pay</div>
-      <div class="value">{{ summary.total_due|inr }}</div>
-      <div class="small text-secondary">{{ summary.attention|length }} bill{{ summary.attention|length|pluralize }} pending</div>
+  <div class="col-sm-6 col-xl-3">
+    <div class="stat-card">
+      <span class="icon-chip chip-blue"><i data-lucide="receipt"></i></span>
+      <div class="stat-body">
+        <div class="stat-label">Bills to pay</div>
+        <div class="stat-value">{{ summary.total_due|inr }}</div>
+        <div class="stat-foot">{{ summary.attention|length }} bill{{ summary.attention|length|pluralize }} pending</div>
+      </div>
     </div>
   </div>
-  <div class="col-md-6 col-xl-3">
-    <div class="card summary-card {% if summary.overdue_count %}tile-negative{% else %}tile-balance{% endif %} p-3 h-100">
-      <div class="label">Overdue bills</div>
-      <div class="value {% if summary.overdue_count %}accent-warn{% endif %}">{{ summary.overdue_count }}</div>
+  <div class="col-sm-6 col-xl-3">
+    <div class="stat-card">
+      <span class="icon-chip {% if summary.overdue_count %}chip-soft-red{% else %}chip-soft-green{% endif %}"><i data-lucide="alarm-clock"></i></span>
+      <div class="stat-body">
+        <div class="stat-label">Overdue bills</div>
+        <div class="stat-value {% if summary.overdue_count %}amt-out{% endif %}">{{ summary.overdue_count }}</div>
+        <div class="stat-foot">{% if summary.overdue_count %}Pay these first{% else %}All bills on time{% endif %}</div>
+      </div>
     </div>
   </div>
 </div>

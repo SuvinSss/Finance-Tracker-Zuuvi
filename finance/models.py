@@ -710,6 +710,90 @@ class PersonalDebtPayment(models.Model):
             raise ValidationError({"amount": "Amount must be greater than zero."})
 
 
+class Reminder(models.Model):
+    """
+    A due date the owner adds by hand (GST filing, rent, insurance...), shown on the business or
+    personal dashboard a few days before it falls due. Recurring reminders roll forward when done.
+    """
+
+    BUSINESS = "business"
+    PERSONAL = "personal"
+    SCOPE_CHOICES = [
+        (BUSINESS, "Business (Zuuvi)"),
+        (PERSONAL, "Personal"),
+    ]
+
+    REPEAT_NONE = "none"
+    REPEAT_MONTHLY = "monthly"
+    REPEAT_YEARLY = "yearly"
+    REPEAT_CHOICES = [
+        (REPEAT_NONE, "One time"),
+        (REPEAT_MONTHLY, "Every month"),
+        (REPEAT_YEARLY, "Every year"),
+    ]
+
+    title = models.CharField(max_length=150, help_text="For example: GST filing, Office rent")
+    scope = models.CharField(max_length=10, choices=SCOPE_CHOICES, default=BUSINESS, verbose_name="Shows on")
+    due_date = models.DateField()
+    amount = models.DecimalField(
+        max_digits=14,
+        decimal_places=2,
+        null=True,
+        blank=True,
+        validators=[MinValueValidator(Decimal("0.01"))],
+        help_text="Optional.",
+    )
+    repeat = models.CharField(max_length=10, choices=REPEAT_CHOICES, default=REPEAT_NONE)
+    notes = models.TextField(blank=True)
+    is_done = models.BooleanField(default=False)
+    anchor_day = models.PositiveSmallIntegerField(
+        null=True,
+        editable=False,
+        help_text="Day of month the reminder was set for, so a 31st stays month-end after February.",
+    )
+    created_at = models.DateTimeField(auto_now_add=True)
+    updated_at = models.DateTimeField(auto_now=True)
+
+    class Meta:
+        ordering = ["is_done", "due_date", "id"]
+        constraints = [
+            models.CheckConstraint(
+                condition=Q(amount__isnull=True) | Q(amount__gt=0), name="reminder_amount_positive"
+            ),
+        ]
+
+    def __str__(self):
+        return f"{self.title} – due {self.due_date:%d %b %Y}"
+
+    @property
+    def is_recurring(self) -> bool:
+        return self.repeat in {self.REPEAT_MONTHLY, self.REPEAT_YEARLY}
+
+    def save(self, *args, **kwargs):
+        # A date entered by the user sets the anchor; rolling forward in mark_done() keeps it.
+        if self.due_date and not getattr(self, "_rolling", False):
+            self.anchor_day = self.due_date.day
+        super().save(*args, **kwargs)
+
+    def next_due_date(self) -> date:
+        months = 1 if self.repeat == self.REPEAT_MONTHLY else 12
+        year, month = _add_months(self.due_date.year, self.due_date.month, months)
+        return _day_in_month(year, month, self.anchor_day or self.due_date.day)
+
+    def mark_done(self) -> None:
+        """Close a one-time reminder; move a recurring one to its next due date."""
+        if self.is_recurring:
+            self.due_date = self.next_due_date()
+            self._rolling = True
+            try:
+                self.save(update_fields=["due_date", "updated_at"])
+            finally:
+                self._rolling = False
+        else:
+            self.is_done = True
+            self.save(update_fields=["is_done", "anchor_day", "updated_at"])
+
+
 class Budget(models.Model):
     """
     A planned amount for one expense category over one week, month or year.

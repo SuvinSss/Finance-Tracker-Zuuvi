@@ -17,6 +17,7 @@ from .models import (
     PersonalDebt,
     PersonalDebtPayment,
     PersonalTransaction,
+    Reminder,
     Transaction,
 )
 from .money import format_inr
@@ -774,4 +775,21 @@ class SettingsForm(forms.ModelForm):
             "budget_warning_threshold": forms.NumberInput(
                 attrs={"class": "form-control", "min": "1", "max": "100"}
             ),
+        }
+
+
+class ReminderForm(forms.ModelForm):
+    class Meta:
+        model = Reminder
+        fields = ["title", "scope", "due_date", "amount", "repeat", "notes"]
+        widgets = {
+            "title": forms.TextInput(attrs={"class": "form-control"}),
+            "scope": forms.Select(attrs={"class": "form-select"}),
+            "due_date": forms.DateInput(format="%Y-%m-%d", attrs={"class": "form-control", "type": "date"}),
+            "amount": forms.NumberInput(attrs={"class": "form-control", "step": "0.01", "min": "0.01"}),
+            "repeat": forms.Select(attrs={"class": "form-select"}),
+            "notes": forms.Textarea(attrs={"class": "form-control", "rows": 3}),
+        }
+        help_texts = {
+            "repeat": "Recurring reminders move to the next due date when you mark them done.",
         }

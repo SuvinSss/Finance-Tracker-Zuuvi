@@ -8,35 +8,47 @@
 
 {% block content %}
 <div class="row g-3 mb-3">
-  <div class="col-md-6 col-xl-3">
-    <div class="card summary-card tile-expense p-3 h-100">
-      <div class="label">Outstanding</div>
-      <div class="value accent-expense">{{ status.outstanding|inr }}</div>
-      <div class="small text-secondary">Unbilled spends {{ status.unbilled|inr }}</div>
-    </div>
-  </div>
-  <div class="col-md-6 col-xl-3">
-    <div class="card summary-card tile-income p-3 h-100">
-      <div class="label">Available limit</div>
-      <div class="value {% if status.available < 0 %}accent-warn{% else %}accent-income{% endif %}">{{ status.available|inr }}</div>
-      <div class="small">{{ status.utilization }}% used <span class="badge {{ status.limit_state|emi_badge }}">{{ status.limit_state }}</span></div>
-    </div>
-  </div>
-  <div class="col-md-6 col-xl-3">
-    <div class="card summary-card tile-balance p-3 h-100">
-      <div class="label">Current bill</div>
-      <div class="value">{{ status.amount_due|inr }}</div>
-      <div class="small text-secondary">
-        {% if status.last_statement %}Billed {{ status.statement_balance|inr }} on {{ status.last_statement }}{% else %}No bill generated yet{% endif %}
+  <div class="col-sm-6 col-xl-3">
+    <div class="stat-card">
+      <span class="icon-chip chip-red"><i data-lucide="credit-card"></i></span>
+      <div class="stat-body">
+        <div class="stat-label">Outstanding</div>
+        <div class="stat-value amt-out">{{ status.outstanding|inr }}</div>
+        <div class="stat-foot">Unbilled spends {{ status.unbilled|inr }}</div>
       </div>
     </div>
   </div>
-  <div class="col-md-6 col-xl-3">
-    <div class="card summary-card {% if status.due_state == 'Overdue' %}tile-negative{% else %}tile-balance{% endif %} p-3 h-100">
-      <div class="label">Payment status</div>
-      <div class="value"><span class="badge {{ status.due_state|emi_badge }}">{{ status.due_state }}</span></div>
-      <div class="small text-secondary">
-        {% if status.due_date %}Due by {{ status.due_date }} · {% endif %}next bill {{ status.next_statement }}
+  <div class="col-sm-6 col-xl-3">
+    <div class="stat-card">
+      <span class="icon-chip chip-green"><i data-lucide="wallet"></i></span>
+      <div class="stat-body">
+        <div class="stat-label">Available limit</div>
+        <div class="stat-value {% if status.available < 0 %}amt-out{% else %}amt-in{% endif %}">{{ status.available|inr }}</div>
+        <div class="stat-foot">{{ status.utilization }}% used <span class="badge {{ status.limit_state|emi_badge }}">{{ status.limit_state }}</span></div>
+      </div>
+    </div>
+  </div>
+  <div class="col-sm-6 col-xl-3">
+    <div class="stat-card">
+      <span class="icon-chip chip-blue"><i data-lucide="receipt"></i></span>
+      <div class="stat-body">
+        <div class="stat-label">Current bill</div>
+        <div class="stat-value">{{ status.amount_due|inr }}</div>
+        <div class="stat-foot">
+          {% if status.last_statement %}Billed {{ status.statement_balance|inr }} on {{ status.last_statement }}{% else %}No bill generated yet{% endif %}
+        </div>
+      </div>
+    </div>
+  </div>
+  <div class="col-sm-6 col-xl-3">
+    <div class="stat-card">
+      <span class="icon-chip {% if status.due_state == 'Overdue' %}chip-soft-red{% else %}chip-soft-navy{% endif %}"><i data-lucide="calendar-clock"></i></span>
+      <div class="stat-body">
+        <div class="stat-label">Payment status</div>
+        <div class="stat-value"><span class="badge {{ status.due_state|emi_badge }}">{{ status.due_state }}</span></div>
+        <div class="stat-foot">
+          {% if status.due_date %}Due by {{ status.due_date }} · {% endif %}next bill {{ status.next_statement }}
+        </div>
       </div>
     </div>
   </div>

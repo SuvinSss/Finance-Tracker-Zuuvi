@@ -1,0 +1,18 @@
+{% extends "base.html" %}
+{% block title %}{{ title }}{% endblock %}
+{% block heading %}{{ title }}{% endblock %}
+{% block subtitle %}It appears on the dashboard {{ reminder_lead_days }} days before the due date and stays until you mark it done.{% endblock %}
+{% block period %}{% endblock %}
+
+{% block content %}
+<form class="z-card form-card" method="post" novalidate>
+  {% csrf_token %}
+  <div class="z-card-body">
+    {% include "includes/form_fields.html" with form=form cols="2" %}
+  </div>
+  <div class="form-actions mt-3">
+    <a class="btn btn-outline-secondary" href="{% url 'finance:reminder_list' %}?scope={{ scope }}">Cancel</a>
+    <button class="btn btn-primary px-4" type="submit"><i data-lucide="check"></i> Save</button>
+  </div>
+</form>
+{% endblock %}
