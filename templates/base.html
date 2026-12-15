@@ -1,35 +1,180 @@
-{% load static %}
+{% load static money_tags %}
 <!DOCTYPE html>
 <html lang="en">
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>{% block title %}Finance Tracker{% endblock %} · {{ company.company_name|default:"Zuuvi" }}</title>
-  <meta name="theme-color" content="#226143">
+  <meta name="theme-color" content="#142B4B">
+  <script>
+    try { if (localStorage.getItem("zuuvi.sidebar") === "collapsed") document.documentElement.classList.add("sidebar-collapsed"); } catch (e) {}
+  </script>
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;600;700&display=swap" rel="stylesheet">
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&display=swap" rel="stylesheet">
   <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.3/dist/css/bootstrap.min.css" rel="stylesheet">
-  <link rel="stylesheet" href="{% static 'css/app.css' %}?v=3">
+  <link rel="stylesheet" href="{% static 'css/app.css' %}?v=12">
 </head>
 <body class="app-body">
-  <div class="d-lg-flex">
+  <a class="visually-hidden-focusable position-absolute m-2 btn btn-primary" style="z-index:2000" href="#main">Skip to content</a>
+  <div class="app-shell">
     {% include "includes/sidebar.html" %}
-    <main class="content-wrap flex-grow-1">
-      <div class="d-flex flex-wrap justify-content-between align-items-center gap-2 mb-3">
-        <div>
-          <h1 class="page-title h3 mb-0">{% block heading %}Dashboard{% endblock %}</h1>
-          <div class="text-secondary small">{% block subtitle %}Internal business finance tracker{% endblock %}</div>
+    <div class="sidebar-backdrop" data-sidebar-close></div>
+
+    <div class="main-wrap">
+      <header class="topbar">
+        <button class="btn-icon d-lg-none" type="button" data-sidebar-open aria-label="Open navigation">
+          <i data-lucide="menu"></i>
+        </button>
+        <button class="btn-icon d-none d-lg-inline-grid" type="button" data-sidebar-collapse aria-label="Collapse sidebar" title="Collapse sidebar">
+          <i data-lucide="panel-left"></i>
+        </button>
+
+        <form class="top-search" method="get" action="{% url 'finance:transaction_list' %}" role="search">
+          <i data-lucide="search"></i>
+          <input class="form-control" type="search" name="q" placeholder="Search transactions…" aria-label="Search transactions"
+                 value="{% if request.resolver_match.url_name == 'transaction_list' %}{{ request.GET.q }}{% endif %}">
+          <input type="hidden" name="all" value="1">
+        </form>
+
+        <div class="ms-auto d-flex align-items-center gap-2">
+          <button class="btn-icon search-toggle" type="button" data-search-toggle aria-label="Search">
+            <i data-lucide="search"></i>
+          </button>
+
+          <div class="dropdown">
+            <button class="btn-icon" type="button" data-bs-toggle="dropdown" aria-expanded="false" aria-label="Notifications{% if alerts.count %} ({{ alerts.count }}){% endif %}">
+              <i data-lucide="bell"></i>
+              {% if alerts.count %}<span class="dot-count">{{ alerts.count }}</span>{% endif %}
+            </button>
+            <div class="dropdown-menu dropdown-menu-end alert-menu">
+              <div class="px-2 pt-1 pb-2 d-flex justify-content-between align-items-center">
+                <strong class="small">Notifications</strong>
+                <span class="small text-secondary">{{ period_label }}</span>
+              </div>
+              {% for item in alerts.items %}
+                {% if item.kind == "budget" %}
+                <a class="alert-item" href="{% url 'finance:budget_list' %}">
+                  <span class="ai-icon {% if item.status == 'Overspent' %}chip-soft-red{% else %}chip-soft-amber{% endif %}"><i data-lucide="pie-chart"></i></span>
+                  <span><span class="ai-title d-block">{{ item.title }}</span><span class="ai-sub">{{ item.detail }}</span></span>
+                </a>
+                {% else %}
+                <a class="alert-item" href="{% url 'finance:loan_detail' item.loan_id %}">
+                  <span class="ai-icon {% if item.kind == 'emi_overdue' %}chip-soft-red{% else %}chip-soft-amber{% endif %}"><i data-lucide="calendar-clock"></i></span>
+                  <span><span class="ai-title d-block">{{ item.title }}</span><span class="ai-sub">{{ item.detail }}</span></span>
+                </a>
+                {% endif %}
+              {% empty %}
+                <div class="empty-state py-3">
+                  <div class="es-icon"><i data-lucide="bell-off"></i></div>
+                  <p class="mb-0">You're all caught up. No EMI or budget alerts for {{ period_label }}.</p>
+                </div>
+              {% endfor %}
+            </div>
+          </div>
+
+          {% block period %}
+            {% include "includes/period_selector.html" %}
+          {% endblock %}
+
+          <div class="dropdown">
+            <button class="btn-icon" type="button" data-bs-toggle="dropdown" aria-expanded="false" aria-label="Account menu">
+              <span class="avatar" style="width:34px;height:34px;font-size:0.78rem">{{ request.user|initials }}</span>
+            </button>
+            <div class="dropdown-menu dropdown-menu-end">
+              <div class="px-2 py-1 mb-1">
+                <div class="fw-semibold">{{ request.user.get_full_name|default:request.user.get_username }}</div>
+                <div class="small text-secondary">{{ company.company_name|default:"Zuuvi" }}</div>
+              </div>
+              <a class="dropdown-item" href="{% url 'finance:settings' %}"><i data-lucide="settings"></i> Settings</a>
+              <form method="post" action="{% url 'logout' %}">
+                {% csrf_token %}
+                <button class="dropdown-item text-danger" type="submit"><i data-lucide="log-out"></i> Log out</button>
+              </form>
+            </div>
+          </div>
         </div>
-        {% block period %}
-          {% include "includes/period_selector.html" %}
+      </header>
+
+      <main class="content-wrap" id="main">
+        {% block page_header %}
+        <div class="page-header">
+          <div>
+            <h1 class="page-title">{% block heading %}Dashboard{% endblock %}</h1>
+            <div class="page-subtitle">{% block subtitle %}Internal business finance tracker{% endblock %}</div>
+          </div>
+          <div class="page-actions">{% block page_actions %}{% endblock %}</div>
+        </div>
         {% endblock %}
-      </div>
-      {% include "includes/messages.html" %}
-      {% block content %}{% endblock %}
-    </main>
+        {% include "includes/messages.html" %}
+        {% block content %}{% endblock %}
+      </main>
+    </div>
   </div>
+
   <script src="https://cdn.jsdelivr.net/npm/bootstrap@5.3.3/dist/js/bootstrap.bundle.min.js"></script>
+  <script src="https://cdn.jsdelivr.net/npm/lucide@0.468.0/dist/umd/lucide.min.js"></script>
+  <script>
+    (function () {
+      if (window.lucide) lucide.createIcons();
+      document.querySelectorAll('[data-bs-toggle="tooltip"]').forEach(function (el) { new bootstrap.Tooltip(el); });
+
+      var root = document.documentElement;
+      var sidebar = document.querySelector(".sidebar");
+      var backdrop = document.querySelector(".sidebar-backdrop");
+      function openNav() { sidebar.classList.add("show"); backdrop.classList.add("show"); }
+      function closeNav() { sidebar.classList.remove("show"); backdrop.classList.remove("show"); }
+      document.querySelectorAll("[data-sidebar-open]").forEach(function (b) { b.addEventListener("click", openNav); });
+      document.querySelectorAll("[data-sidebar-close]").forEach(function (b) { b.addEventListener("click", closeNav); });
+      document.addEventListener("keydown", function (e) { if (e.key === "Escape") closeNav(); });
+
+      document.querySelectorAll("[data-sidebar-collapse]").forEach(function (b) {
+        b.addEventListener("click", function () {
+          var collapsed = root.classList.toggle("sidebar-collapsed");
+          try { localStorage.setItem("zuuvi.sidebar", collapsed ? "collapsed" : "open"); } catch (e) {}
+        });
+      });
+
+      var searchToggle = document.querySelector("[data-search-toggle]");
+      var search = document.querySelector(".top-search");
+      if (searchToggle && search) {
+        searchToggle.addEventListener("click", function () {
+          search.classList.toggle("open");
+          if (search.classList.contains("open")) search.querySelector("input").focus();
+        });
+      }
+
+      var active = sidebar && sidebar.querySelector(".nav-link.active");
+      var inner = sidebar && sidebar.querySelector(".sidebar-inner");
+      if (active && inner && active.offsetTop + active.offsetHeight > inner.clientHeight) {
+        inner.scrollTop = active.offsetTop - inner.clientHeight / 2;
+      }
+
+      // Disable submit buttons after a form is sent, to prevent double entries.
+      document.querySelectorAll("form[method=post]").forEach(function (form) {
+        form.addEventListener("submit", function (e) {
+          var btn = e.submitter || form.querySelector("button[type=submit]");
+          if (btn && !btn.dataset.noLoading) {
+            setTimeout(function () {
+              if (e.defaultPrevented) return;
+              btn.disabled = true;
+              btn.insertAdjacentHTML("afterbegin", '<span class="spinner-border spinner-border-sm" aria-hidden="true"></span>');
+            }, 0);
+          }
+        });
+      });
+
+      // Confirmation for destructive inline forms.
+      document.querySelectorAll("form[data-confirm]").forEach(function (form) {
+        form.addEventListener("submit", function (e) {
+          if (!window.confirm(form.dataset.confirm)) {
+            e.preventDefault();
+            e.stopImmediatePropagation();
+          }
+        }, true);
+      });
+    })();
+  </script>
   {% block extra_js %}{% endblock %}
 </body>
 </html>

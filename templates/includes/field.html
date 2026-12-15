@@ -1,0 +1,16 @@
+{% comment %}One form field. Pass `field`; optional `col` (bootstrap column class, default col-12).{% endcomment %}
+{% with wtype=field.field.widget.input_type %}
+<div class="z-field {% if field.errors %}has-error{% endif %} {{ col|default:'col-12' }}">
+  {% if wtype == "checkbox" %}
+    <div class="form-check">
+      {{ field }}
+      <label class="form-check-label" for="{{ field.id_for_label }}">{{ field.label }}</label>
+    </div>
+  {% else %}
+    <label class="form-label" for="{{ field.id_for_label }}">{{ field.label }}{% if field.field.required %} <span class="text-danger" aria-hidden="true">*</span>{% endif %}</label>
+    {{ field }}
+  {% endif %}
+  {% if field.help_text %}<div class="form-text">{{ field.help_text }}</div>{% endif %}
+  {% if field.errors %}<div class="field-error" role="alert">{{ field.errors }}</div>{% endif %}
+</div>
+{% endwith %}

@@ -1,0 +1,1 @@
+{% load money_tags %}{% if txn.kind == "transfer" %}<span class="amt-neutral">{% if txn.entry_type == "debit" %}−{% else %}+{% endif %}{{ txn.amount|inr }}</span>{% elif txn.entry_type == "credit" %}<span class="amt-in">+{{ txn.amount|inr }}</span>{% else %}<span class="amt-out">−{{ txn.amount|inr }}</span>{% endif %}

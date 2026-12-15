@@ -2,28 +2,41 @@
 {% load money_tags %}
 {% block title %}Transaction{% endblock %}
 {% block heading %}Transaction detail{% endblock %}
+{% block subtitle %}{{ txn.date|date:"d F Y" }} · {{ txn.account }}{% endblock %}
 {% block period %}{% endblock %}
+{% block page_actions %}
+  <a class="btn btn-outline-secondary" href="{% url 'finance:transaction_list' %}"><i data-lucide="arrow-left"></i> Back</a>
+{% endblock %}
 
 {% block content %}
-<div class="card card-soft p-4" style="max-width: 720px;">
-  <dl class="row mb-0">
-    <dt class="col-sm-4">Date</dt><dd class="col-sm-8">{{ txn.date }}</dd>
-    <dt class="col-sm-4">Type</dt><dd class="col-sm-8">{{ txn.get_entry_type_display }}</dd>
-    <dt class="col-sm-4">Amount</dt><dd class="col-sm-8">{% if txn.entry_type == "debit" %}-{% endif %}{{ txn.amount|inr }}</dd>
-    <dt class="col-sm-4">Category</dt><dd class="col-sm-8">{% if txn.kind == "transfer" %}Internal transfer{% else %}{{ txn.category }}{% endif %}</dd>
-    {% if txn.loan %}<dt class="col-sm-4">EMI for</dt><dd class="col-sm-8"><a href="{% url 'finance:loan_detail' txn.loan.pk %}">{{ txn.loan }}</a> – {{ txn.emi_month|date:"F Y" }}</dd>{% endif %}
-    <dt class="col-sm-4">Account</dt><dd class="col-sm-8">{{ txn.account }}</dd>
-    <dt class="col-sm-4">Description</dt><dd class="col-sm-8">{{ txn.description }}</dd>
-    <dt class="col-sm-4">Reference</dt><dd class="col-sm-8">{{ txn.reference_number|default:"—" }}</dd>
-    <dt class="col-sm-4">Notes</dt><dd class="col-sm-8">{{ txn.notes|default:"—" }}</dd>
-    <dt class="col-sm-4">Receipt</dt>
-    <dd class="col-sm-8">
-      {% if txn.receipt %}<a href="{{ txn.receipt.url }}" target="_blank" rel="noopener">View receipt</a>{% else %}—{% endif %}
-    </dd>
-  </dl>
-  <div class="mt-3">
-    <a class="btn btn-primary" href="{% url 'finance:transaction_edit' txn.pk %}">Edit</a>
-    <a class="btn btn-outline-danger" href="{% url 'finance:transaction_delete' txn.pk %}">Delete</a>
+<section class="z-card form-card">
+  <div class="z-card-body pt-4">
+    <div class="d-flex align-items-center gap-3 mb-3">
+      <span class="icon-chip {% if txn.kind == 'transfer' %}chip-soft-navy{% elif txn.entry_type == 'credit' %}chip-soft-green{% else %}chip-soft-red{% endif %}">
+        <i data-lucide="{% if txn.kind == 'transfer' %}arrow-left-right{% elif txn.entry_type == 'credit' %}arrow-down-left{% else %}arrow-up-right{% endif %}"></i>
+      </span>
+      <div>
+        <div class="fw-semibold">{{ txn.description }}</div>
+        <div class="amount-lg">{% include "includes/txn_amount.html" %}</div>
+      </div>
+      <div class="ms-auto">{% include "includes/txn_type_pill.html" %}</div>
+    </div>
+    <dl class="detail-list">
+      <dt>Date</dt><dd>{{ txn.date|date:"d M Y" }}</dd>
+      <dt>Type</dt><dd>{{ txn.get_entry_type_display }}</dd>
+      <dt>Amount</dt><dd class="tabular">{% if txn.entry_type == "debit" %}-{% endif %}{{ txn.amount|inr }}</dd>
+      <dt>Category</dt><dd>{% if txn.kind == "transfer" %}Internal transfer{% else %}{{ txn.category }}{% endif %}</dd>
+      {% if txn.loan %}<dt>EMI for</dt><dd><a href="{% url 'finance:loan_detail' txn.loan.pk %}">{{ txn.loan }}</a> – {{ txn.emi_month|date:"F Y" }}</dd>{% endif %}
+      <dt>Account</dt><dd>{{ txn.account }}</dd>
+      <dt>Description</dt><dd>{{ txn.description }}</dd>
+      <dt>Reference</dt><dd>{{ txn.reference_number|default:"—" }}</dd>
+      <dt>Notes</dt><dd>{{ txn.notes|default:"—"|linebreaksbr }}</dd>
+      <dt>Receipt</dt><dd>{% if txn.receipt %}<a href="{{ txn.receipt.url }}" target="_blank" rel="noopener"><i data-lucide="paperclip" class="icon-sm"></i> View receipt</a>{% else %}—{% endif %}</dd>
+    </dl>
   </div>
-</div>
+  <div class="form-actions">
+    <a class="btn btn-outline-danger" href="{% url 'finance:transaction_delete' txn.pk %}"><i data-lucide="trash-2"></i> Delete</a>
+    <a class="btn btn-primary" href="{% url 'finance:transaction_edit' txn.pk %}"><i data-lucide="pencil"></i> Edit</a>
+  </div>
+</section>
 {% endblock %}

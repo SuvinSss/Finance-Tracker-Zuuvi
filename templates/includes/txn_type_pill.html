@@ -1,0 +1,1 @@
+{% if txn.kind == "transfer" %}<span class="pill pill-muted">Transfer</span>{% elif txn.entry_type == "credit" %}<span class="pill pill-success">Income</span>{% else %}<span class="pill pill-danger">Expense</span>{% endif %}

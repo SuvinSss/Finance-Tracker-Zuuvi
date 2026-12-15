@@ -1,0 +1,20 @@
+{% comment %}
+  Renders every field of `form` with consistent labels, help text and inline errors.
+  Optional: `cols` = "2" for a two-column grid on medium screens and up.
+  Textareas, file inputs and checkboxes always take the full width.
+{% endcomment %}
+{% if form.non_field_errors %}
+  <div class="form-errors" role="alert">{{ form.non_field_errors }}</div>
+{% endif %}
+{% for hidden in form.hidden_fields %}{{ hidden }}{% endfor %}
+<div class="row g-3">
+{% for field in form.visible_fields %}
+  {% with wtype=field.field.widget.input_type wname=field.field.widget.template_name %}
+    {% if cols == "2" and wtype != "checkbox" and wtype != "file" and "textarea" not in wname %}
+      {% include "includes/field.html" with field=field col="col-md-6" %}
+    {% else %}
+      {% include "includes/field.html" with field=field col="col-12" %}
+    {% endif %}
+  {% endwith %}
+{% endfor %}
+</div>

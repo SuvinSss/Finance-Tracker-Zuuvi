@@ -1,22 +1,66 @@
 {% extends "base.html" %}
 {% block title %}{{ title }}{% endblock %}
 {% block heading %}{{ title }}{% endblock %}
+{% block subtitle %}One planned amount for one expense category, for a week, a month or a year.{% endblock %}
 {% block period %}{% endblock %}
 
 {% block content %}
-<div class="card card-soft p-4" style="max-width: 720px;">
-  <form method="post" novalidate>
-    {% csrf_token %}
-    {{ form.non_field_errors }}
-    {% for field in form %}
-      <div class="mb-3">
-        <label class="form-label" for="{{ field.id_for_label }}">{{ field.label }}</label>
-        {{ field }}
-        {% if field.errors %}<div class="text-danger small">{{ field.errors }}</div>{% endif %}
+<form class="z-card form-card" method="post" novalidate>
+  {% csrf_token %}
+  <div class="z-card-body">
+    {% if form.non_field_errors %}<div class="form-errors" role="alert">{{ form.non_field_errors }}</div>{% endif %}
+    <div class="row g-3">
+      {% with field=form.period %}
+      <div class="z-field col-12 {% if field.errors %}has-error{% endif %}">
+        <span class="form-label d-block" id="period-label">Budget period <span class="text-danger" aria-hidden="true">*</span></span>
+        <div class="period-toggle" role="radiogroup" aria-labelledby="period-label">
+          {% for value, label in field.field.choices %}
+            <input type="radio" name="{{ field.html_name }}" id="period-{{ value }}" value="{{ value }}" {% if field.value == value or not field.value and value == "monthly" %}checked{% endif %}>
+            <label for="period-{{ value }}">{{ label }}</label>
+          {% endfor %}
+        </div>
+        <div class="form-text">Weekly, monthly and yearly budgets are separate. They are never converted into each other or carried forward.</div>
+        {% if field.errors %}<div class="field-error" role="alert">{{ field.errors }}</div>{% endif %}
       </div>
-    {% endfor %}
-    <button class="btn btn-primary" type="submit">Save</button>
+      {% endwith %}
+
+      {% include "includes/field.html" with field=form.category col="col-md-6" %}
+      {% include "includes/field.html" with field=form.amount col="col-md-6" %}
+
+      <div class="col-md-6" data-period-show="weekly">
+        <div class="row g-3">{% include "includes/field.html" with field=form.week_of col="col-12" %}</div>
+      </div>
+      <div class="col-md-6" data-period-show="monthly">
+        <div class="row g-3">{% include "includes/field.html" with field=form.month col="col-12" %}</div>
+      </div>
+      <div class="col-md-6" data-period-show="monthly yearly">
+        <div class="row g-3">{% include "includes/field.html" with field=form.year col="col-12" %}</div>
+      </div>
+
+      {% include "includes/field.html" with field=form.notes col="col-12" %}
+    </div>
+  </div>
+  <div class="form-actions mt-3">
     <a class="btn btn-outline-secondary" href="{% url 'finance:budget_list' %}">Cancel</a>
-  </form>
-</div>
+    <button class="btn btn-primary px-4" type="submit"><i data-lucide="check"></i> Save budget</button>
+  </div>
+</form>
+{% endblock %}
+
+{% block extra_js %}
+<script>
+  /* Show only the date fields that the chosen budget period needs. The server validates them too. */
+  (function () {
+    var radios = document.querySelectorAll('input[name="{{ form.period.html_name }}"]');
+    function apply() {
+      var checked = document.querySelector('input[name="{{ form.period.html_name }}"]:checked');
+      var period = checked ? checked.value : "monthly";
+      document.querySelectorAll("[data-period-show]").forEach(function (el) {
+        el.hidden = el.dataset.periodShow.split(" ").indexOf(period) === -1;
+      });
+    }
+    radios.forEach(function (r) { r.addEventListener("change", apply); });
+    apply();
+  })();
+</script>
 {% endblock %}

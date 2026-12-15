@@ -1,19 +1,29 @@
-<form class="d-flex gap-2 align-items-end" method="get">
-  <div>
-    <label class="form-label small mb-1" for="month">Month</label>
-    <select class="form-select form-select-sm" id="month" name="month">
-      {% for num, label in month_choices %}
-        <option value="{{ num }}" {% if num == period_month %}selected{% endif %}>{{ label }}</option>
-      {% endfor %}
-    </select>
-  </div>
-  <div>
-    <label class="form-label small mb-1" for="year">Year</label>
-    <select class="form-select form-select-sm" id="year" name="year">
-      {% for y in year_choices %}
-        <option value="{{ y }}" {% if y == period_year %}selected{% endif %}>{{ y }}</option>
-      {% endfor %}
-    </select>
-  </div>
-  <button class="btn btn-sm btn-primary" type="submit">Apply</button>
-</form>
+<div class="dropdown">
+  <button class="period-btn" type="button" data-bs-toggle="dropdown" data-bs-auto-close="outside" aria-expanded="false" aria-label="Change month, currently {{ period_label }}">
+    <i data-lucide="calendar-days"></i>
+    <span>{{ period_short }}</span>
+    <i data-lucide="chevron-down" class="icon-sm"></i>
+  </button>
+  <form class="dropdown-menu dropdown-menu-end p-3" method="get" style="min-width: 250px;">
+    <div class="eyebrow mb-2">Reporting month</div>
+    <div class="row g-2">
+      <div class="col-7">
+        <label class="visually-hidden" for="period-month">Month</label>
+        <select class="form-select form-select-sm" id="period-month" name="month">
+          {% for num, label in month_choices %}
+            <option value="{{ num }}" {% if num == period_month %}selected{% endif %}>{{ label }}</option>
+          {% endfor %}
+        </select>
+      </div>
+      <div class="col-5">
+        <label class="visually-hidden" for="period-year">Year</label>
+        <select class="form-select form-select-sm" id="period-year" name="year">
+          {% for y in year_choices %}
+            <option value="{{ y }}" {% if y == period_year %}selected{% endif %}>{{ y }}</option>
+          {% endfor %}
+        </select>
+      </div>
+    </div>
+    <button class="btn btn-sm btn-primary w-100 mt-2" type="submit">Apply</button>
+  </form>
+</div>

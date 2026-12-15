@@ -5,20 +5,17 @@
 {% block period %}{% endblock %}
 
 {% block content %}
-<div class="card card-soft p-4" style="max-width: 720px;">
-  <form method="post" novalidate>
-    {% csrf_token %}
-    {{ form.non_field_errors }}
-    {% for field in form %}
-      <div class="mb-3">
-        <label class="form-label" for="{{ field.id_for_label }}">{{ field.label }}</label>
-        {{ field }}
-        {% if field.help_text %}<div class="form-text">{{ field.help_text }}</div>{% endif %}
-        {% if field.errors %}<div class="text-danger small">{{ field.errors }}</div>{% endif %}
-      </div>
-    {% endfor %}
-    <p class="small text-secondary">Currency display uses the Indian Rupee format (₹1,23,456.00). Amounts are stored with two decimal places.</p>
-    <button class="btn btn-primary" type="submit">Save settings</button>
-  </form>
-</div>
+<form class="z-card form-card" method="post" novalidate>
+  {% csrf_token %}
+  <div class="z-card-header">
+    <h2 class="section-title"><i data-lucide="building-2"></i> Company &amp; budgeting</h2>
+  </div>
+  <div class="z-card-body">
+    {% include "includes/form_fields.html" with form=form cols="2" %}
+    <div class="note-callout mt-3"><i data-lucide="indian-rupee"></i><span>Currency display uses the Indian Rupee format (₹1,23,456.00). Amounts are stored with two decimal places.</span></div>
+  </div>
+  <div class="form-actions mt-3">
+    <button class="btn btn-primary px-4" type="submit"><i data-lucide="check"></i> Save settings</button>
+  </div>
+</form>
 {% endblock %}

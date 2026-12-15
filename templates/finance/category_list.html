@@ -1,43 +1,58 @@
 {% extends "base.html" %}
+{% load money_tags %}
 {% block title %}Categories{% endblock %}
 {% block heading %}Categories{% endblock %}
 {% block subtitle %}Income and expense classifications{% endblock %}
 {% block period %}{% endblock %}
+{% block page_actions %}
+  <a class="btn btn-primary" href="{% url 'finance:category_create' %}"><i data-lucide="plus"></i> Add category</a>
+{% endblock %}
 
 {% block content %}
-<a class="btn btn-primary mb-3" href="{% url 'finance:category_create' %}">Add category</a>
-<div class="card card-soft p-3">
-  <div class="table-responsive">
-    <table class="table align-middle">
-      <thead>
-        <tr>
-          <th>Name</th>
-          <th>Type</th>
-          <th>Description</th>
-          <th>Status</th>
-          <th></th>
-        </tr>
-      </thead>
-      <tbody>
-        {% for cat in categories %}
-        <tr>
-          <td>{{ cat.name }}</td>
-          <td>{{ cat.get_category_type_display }}</td>
-          <td>{{ cat.description|default:"—" }}</td>
-          <td>{% if cat.is_active %}Active{% else %}Inactive{% endif %}</td>
-          <td class="text-end">
-            <a class="btn btn-sm btn-outline-secondary" href="{% url 'finance:category_edit' cat.pk %}">Edit</a>
-            <form class="d-inline" method="post" action="{% url 'finance:category_delete' cat.pk %}" onsubmit="return confirm('Deactivate or delete this category?');">
-              {% csrf_token %}
-              <button class="btn btn-sm btn-outline-danger" type="submit">Deactivate / delete</button>
-            </form>
-          </td>
-        </tr>
-        {% empty %}
-        <tr><td colspan="5" class="text-secondary">No categories yet. Run <code>python manage.py seed_defaults</code>.</td></tr>
-        {% endfor %}
-      </tbody>
-    </table>
+{% if categories %}
+<div class="row g-3">
+  <div class="col-xl-6">
+    <section class="z-card h-100">
+      <div class="z-card-header">
+        <h2 class="section-title"><span class="icon-chip sm chip-soft-green"><i data-lucide="arrow-down-left"></i></span> Income categories</h2>
+      </div>
+      <div class="table-responsive">
+        <table class="table table-flush align-middle">
+          <thead><tr><th>Name</th><th>Status</th><th class="text-end"><span class="visually-hidden">Actions</span></th></tr></thead>
+          <tbody>
+            {% for cat in categories %}{% if cat.category_type == "income" %}
+              {% include "finance/_category_row.html" %}
+            {% endif %}{% endfor %}
+          </tbody>
+        </table>
+      </div>
+    </section>
+  </div>
+  <div class="col-xl-6">
+    <section class="z-card h-100">
+      <div class="z-card-header">
+        <h2 class="section-title"><span class="icon-chip sm chip-soft-red"><i data-lucide="arrow-up-right"></i></span> Expense categories</h2>
+      </div>
+      <div class="table-responsive">
+        <table class="table table-flush align-middle">
+          <thead><tr><th>Name</th><th>Status</th><th class="text-end"><span class="visually-hidden">Actions</span></th></tr></thead>
+          <tbody>
+            {% for cat in categories %}{% if cat.category_type == "expense" %}
+              {% include "finance/_category_row.html" %}
+            {% endif %}{% endfor %}
+          </tbody>
+        </table>
+      </div>
+    </section>
   </div>
 </div>
+<div class="note-callout mt-3"><i data-lucide="info"></i><span>Categories already used by transactions or budgets are deactivated instead of deleted, so history stays intact.</span></div>
+{% else %}
+<div class="z-card empty-state">
+  <div class="es-icon"><i data-lucide="tag"></i></div>
+  <h3>No categories yet</h3>
+  <p>Run <code>python manage.py seed_defaults</code> or add one.</p>
+  <a class="btn btn-primary btn-sm" href="{% url 'finance:category_create' %}"><i data-lucide="plus"></i> Add category</a>
+</div>
+{% endif %}
 {% endblock %}

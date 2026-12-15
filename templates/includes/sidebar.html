@@ -1,39 +1,68 @@
-<aside class="sidebar">
-  <div class="brand">
-    {{ company.company_name|default:"Zuuvi" }}
-    <small>Budget &amp; transactions</small>
-  </div>
-  {% with url_name=request.resolver_match.url_name|default:"" %}
-  <nav class="nav flex-column px-2">
-    <a class="nav-link {% if url_name == 'dashboard' %}active{% endif %}" href="{% url 'finance:dashboard' %}">Dashboard</a>
-    <a class="nav-link {% if 'personal' not in url_name %}{% if 'transaction' in url_name or 'transfer' in url_name %}active{% endif %}{% endif %}" href="{% url 'finance:transaction_list' %}">Transactions</a>
-    <a class="nav-link {% if 'budget' in url_name %}active{% endif %}" href="{% url 'finance:budget_list' %}">Budgets</a>
-    <a class="nav-link {% if 'account' in url_name %}active{% endif %}" href="{% url 'finance:account_list' %}">Bank Accounts</a>
-    <a class="nav-link {% if 'loan' in url_name or 'emi' in url_name %}active{% endif %}" href="{% url 'finance:loan_list' %}">Loans &amp; EMI</a>
-    <a class="nav-link {% if 'personal' not in url_name and 'category' in url_name %}active{% endif %}" href="{% url 'finance:category_list' %}">Categories</a>
-    <a class="nav-link {% if url_name == 'reports' %}active{% endif %}" href="{% url 'finance:reports' %}">Reports</a>
-    <a class="nav-link {% if url_name == 'settings' %}active{% endif %}" href="{% url 'finance:settings' %}">Settings</a>
+{% load money_tags %}
+<aside class="sidebar" aria-label="Main navigation">
+  <div class="sidebar-inner">
+    <a class="brand z-link-plain" href="{% url 'finance:dashboard' %}">
+      <span class="brand-mark" aria-hidden="true">{{ company.company_name|default:"Zuuvi"|first|upper }}</span>
+      <span class="brand-text">
+        <span class="brand-name d-block">{{ company.company_name|default:"Zuuvi" }}</span>
+        <span class="brand-sub d-block">Finance Tracker</span>
+      </span>
+    </a>
 
-    <div class="nav-section">Personal</div>
-    <a class="nav-link {% if url_name == 'personal_dashboard' %}active{% endif %}" href="{% url 'finance:personal_dashboard' %}">Personal Dashboard</a>
-    <a class="nav-link {% if 'personal' in url_name and 'transaction' in url_name %}active{% endif %}" href="{% url 'finance:personal_transaction_list' %}">Personal Transactions</a>
-    <a class="nav-link {% if 'personal_card' in url_name %}active{% endif %}" href="{% url 'finance:personal_card_list' %}">Credit Cards</a>
-    <a class="nav-link {% if debt_direction == 'lent' %}active{% endif %}" href="{% url 'finance:personal_lent_list' %}">Money Lent</a>
-    <a class="nav-link {% if debt_direction == 'borrowed' %}active{% endif %}" href="{% url 'finance:personal_borrowed_list' %}">Money Borrowed</a>
-    <a class="nav-link {% if 'personal' in url_name and 'category' in url_name %}active{% endif %}" href="{% url 'finance:personal_category_list' %}">Personal Categories</a>
-  </nav>
-  {% endwith %}
-  <form class="logout-form" method="post" action="{% url 'logout' %}">
-    {% csrf_token %}
-    <button class="btn btn-outline-light w-100 btn-sm" type="submit">Logout</button>
-  </form>
+    {% with url_name=request.resolver_match.url_name|default:"" %}
+    <nav class="nav flex-column">
+      <a class="nav-link {% if url_name == 'dashboard' %}active{% endif %}" href="{% url 'finance:dashboard' %}" title="Dashboard"><i data-lucide="layout-dashboard"></i><span>Dashboard</span></a>
+      <a class="nav-link {% if 'personal' not in url_name %}{% if 'transaction' in url_name or 'transfer' in url_name %}active{% endif %}{% endif %}" href="{% url 'finance:transaction_list' %}" title="Transactions"><i data-lucide="arrow-left-right"></i><span>Transactions</span></a>
+      <a class="nav-link {% if 'budget' in url_name %}active{% endif %}" href="{% url 'finance:budget_list' %}" title="Budgets"><i data-lucide="pie-chart"></i><span>Budgets</span></a>
+      <a class="nav-link {% if 'account' in url_name %}active{% endif %}" href="{% url 'finance:account_list' %}" title="Accounts"><i data-lucide="landmark"></i><span>Accounts</span></a>
+      <a class="nav-link {% if 'loan' in url_name or 'emi' in url_name %}active{% endif %}" href="{% url 'finance:loan_list' %}" title="Loans &amp; EMI"><i data-lucide="hand-coins"></i><span>Loans &amp; EMI</span></a>
+      <a class="nav-link {% if 'reminder' in url_name and scope != 'personal' %}active{% endif %}" href="{% url 'finance:reminder_list' %}?scope=business" title="Reminders"><i data-lucide="bell-ring"></i><span>Reminders</span></a>
+      <a class="nav-link {% if url_name == 'reports' %}active{% endif %}" href="{% url 'finance:reports' %}" title="Reports"><i data-lucide="bar-chart-3"></i><span>Reports</span></a>
+      <a class="nav-link {% if 'personal' not in url_name and 'category' in url_name %}active{% endif %}" href="{% url 'finance:category_list' %}" title="Categories"><i data-lucide="tag"></i><span>Categories</span></a>
+
+      <div class="nav-section">Personal</div>
+      <a class="nav-link {% if url_name == 'personal_dashboard' %}active{% endif %}" href="{% url 'finance:personal_dashboard' %}" title="Personal dashboard"><i data-lucide="user-round"></i><span>Personal Dashboard</span></a>
+      <a class="nav-link {% if 'personal' in url_name and 'transaction' in url_name %}active{% endif %}" href="{% url 'finance:personal_transaction_list' %}" title="Personal transactions"><i data-lucide="receipt"></i><span>Personal Transactions</span></a>
+      <a class="nav-link {% if 'personal_card' in url_name %}active{% endif %}" href="{% url 'finance:personal_card_list' %}" title="Credit cards"><i data-lucide="credit-card"></i><span>Credit Cards</span></a>
+      <a class="nav-link {% if debt_direction == 'lent' %}active{% endif %}" href="{% url 'finance:personal_lent_list' %}" title="Money lent"><i data-lucide="arrow-up-right"></i><span>Money Lent</span></a>
+      <a class="nav-link {% if debt_direction == 'borrowed' %}active{% endif %}" href="{% url 'finance:personal_borrowed_list' %}" title="Money borrowed"><i data-lucide="arrow-down-left"></i><span>Money Borrowed</span></a>
+      <a class="nav-link {% if 'reminder' in url_name and scope == 'personal' %}active{% endif %}" href="{% url 'finance:reminder_list' %}?scope=personal" title="Personal reminders"><i data-lucide="bell-ring"></i><span>Personal Reminders</span></a>
+      <a class="nav-link {% if 'personal' in url_name and 'category' in url_name %}active{% endif %}" href="{% url 'finance:personal_category_list' %}" title="Personal categories"><i data-lucide="tags"></i><span>Personal Categories</span></a>
+
+      <div class="nav-section">System</div>
+      <a class="nav-link {% if url_name == 'settings' %}active{% endif %}" href="{% url 'finance:settings' %}" title="Settings"><i data-lucide="settings"></i><span>Settings</span></a>
+    </nav>
+    {% endwith %}
+
+    {% with b=alerts.budget %}
+    {% if b %}
+    <div class="sidebar-tip">
+      {% if b.over %}
+        <strong>Over budget</strong>
+        You've spent {{ b.used_pct }}% of your {{ period_label }} budget.
+      {% elif b.used_pct >= 90 %}
+        <strong>Close to the limit</strong>
+        {{ b.used_pct }}% of your {{ period_label }} budget is used.
+      {% else %}
+        <strong>Stay on track!</strong>
+        {{ b.used_pct }}% of your {{ period_label }} budget is used.
+      {% endif %}
+      <div class="tip-bar"><span style="width: {{ b.bar_pct }}%; background: {% if b.over %}var(--z-red){% elif b.used_pct >= 90 %}var(--z-amber){% else %}#3ccf8e{% endif %};"></span></div>
+      <a class="z-link-plain" href="{% url 'finance:budget_list' %}">View details <i data-lucide="arrow-right" class="icon-sm"></i></a>
+    </div>
+    {% endif %}
+    {% endwith %}
+
+    <div class="sidebar-user">
+      <span class="avatar">{{ request.user|initials }}</span>
+      <div class="who">
+        <div class="name">{{ request.user.get_full_name|default:request.user.get_username }}</div>
+        <div class="role">{% if request.user.is_superuser %}Administrator{% else %}Signed in{% endif %}</div>
+      </div>
+      <form method="post" action="{% url 'logout' %}">
+        {% csrf_token %}
+        <button class="btn-icon" type="submit" aria-label="Log out" title="Log out" data-no-loading="1"><i data-lucide="log-out"></i></button>
+      </form>
+    </div>
+  </div>
 </aside>
-<script>
-  (function () {
-    const sidebar = document.querySelector(".sidebar");
-    const active = sidebar && sidebar.querySelector(".nav-link.active");
-    if (active && active.offsetTop + active.offsetHeight > sidebar.clientHeight) {
-      sidebar.scrollTop = active.offsetTop - sidebar.clientHeight / 2;
-    }
-  })();
-</script>

@@ -1,5 +1,5 @@
 import csv
-from datetime import date
+from datetime import date, timedelta
 
 from django.contrib import messages
 from django.contrib.auth.decorators import login_required
@@ -26,6 +26,7 @@ from .forms import (
     PersonalDebtForm,
     PersonalDebtPaymentForm,
     PersonalTransactionForm,
+    ReminderForm,
     SettingsForm,
     StyledAuthenticationForm,
     TransactionForm,
@@ -43,19 +44,32 @@ from .models import (
     PersonalDebt,
     PersonalDebtPayment,
     PersonalTransaction,
+    Reminder,
     Transaction,
 )
 from .money import ZERO, as_money
-from .period import get_selected_period, month_name
+from .period import (
+    RANGE_CHOICES,
+    RANGE_MONTH,
+    get_selected_period,
+    month_bounds,
+    month_name,
+    parse_date,
+    previous_range,
+    resolve_range,
+    week_bounds,
+    year_bounds,
+)
 from .services import (
     account_movement,
+    budget_comparison,
+    budget_period_report,
     budget_vs_actual,
     card_ledger,
     card_statements,
     card_status,
     card_summary,
     create_transfer,
-    dashboard_summary,
     debt_status,
     debt_summary,
     delete_transfer,
@@ -70,8 +84,10 @@ from .services import (
     personal_totals,
     record_emi_payment,
     total_account_balance,
+    REMINDER_LEAD_DAYS,
     transfer_legs,
     update_transfer,
+    upcoming_reminders,
 )
 
 
@@ -94,35 +110,88 @@ def _csv_response(filename: str, headers: list[str], rows: list[list]):
     return response
 
 
+def _percent_change(current, previous):
+    """Change vs the previous period, or None when there is nothing reliable to compare with."""
+    if previous is None or previous == 0:
+        return None
+    change = (current - previous) / abs(previous) * 100
+    return round(float(change), 1)
+
+
+def _greeting(now) -> str:
+    if now.hour < 12:
+        return "Good morning"
+    if now.hour < 17:
+        return "Good afternoon"
+    return "Good evening"
+
+
 @login_required
 def dashboard(request):
-    year, month = get_selected_period(request)
-    summary = dashboard_summary(year, month)
-    bva = summary["budget_vs_actual"]
+    today = timezone.localdate()
+    selected = resolve_range(
+        request.GET.get("range", RANGE_MONTH), today, request.GET.get("start"), request.GET.get("end")
+    )
+    kind, start, end = selected["kind"], selected["start"], selected["end"]
+
+    # Income / expenses for the chosen dates (existing service; internal transfers are excluded).
+    totals = income_expense_totals(start=start, end=end) if start else income_expense_totals()
+
+    # "vs previous" only for a calendar week/month/year, and only when that period has data.
+    changes = {"income": None, "expenses": None, "net": None}
+    previous_dates = previous_range(kind, start)
+    if previous_dates:
+        previous = income_expense_totals(start=previous_dates[0], end=previous_dates[1])
+        if previous["income"] != 0 or previous["expenses"] != 0:
+            changes = {
+                "income": _percent_change(totals["income"], previous["income"]),
+                "expenses": _percent_change(totals["expenses"], previous["expenses"]),
+                "net": _percent_change(totals["net_cash_flow"], previous["net_cash_flow"]),
+            }
+
+    comparison = budget_comparison(kind, start, end, today=today)
+    # EMI reminders and the run-cost card follow the month of the comparison's reference date.
+    reference = comparison["reference"]
+    ref_bva = budget_vs_actual(reference.year, reference.month)
+
     accounts = [
         {"account": account, **account_movement(account)}
         for account in Account.objects.filter(is_active=True)
     ]
-    recent = (
-        Transaction.objects.select_related("category", "account")
-        .order_by("-date", "-id")[:8]
-    )
-    estimate = next_month_run_estimate(year, month)
-    chart = {
-        "income": str(summary["total_income"]),
-        "expenses": str(summary["total_expenses"]),
-    }
+    recent_qs = Transaction.objects.select_related("category", "account")
+    if start:
+        recent_qs = recent_qs.filter(date__gte=start, date__lte=end)
+    recent = recent_qs.order_by("-date", "-id")[:6]
+
+    transactions_url = reverse("finance:transaction_list")
+    if start:
+        transactions_url += f"?start={start.isoformat()}&end={end.isoformat()}"
+    else:
+        transactions_url += "?all=1"
+
     return render(
         request,
         "finance/dashboard.html",
         {
-            "summary": summary,
-            "bva": bva,
+            "selected": selected,
+            "range_choices": RANGE_CHOICES,
+            "totals": totals,
+            "total_account_balance": total_account_balance(),
+            "changes": changes,
+            "previous_label": {"week": "last week", "month": "last month", "year": "last year"}.get(kind, ""),
+            "comparison": comparison,
+            "comparison_rows": comparison["rows"][:8],
             "accounts": accounts,
             "recent": recent,
-            "estimate": estimate,
-            "chart": chart,
-            "emi": emi_reminders(year, month),
+            "transactions_url": transactions_url,
+            "estimate": next_month_run_estimate(reference.year, reference.month),
+            "reference_month_label": f"{month_name(reference.month)} {reference.year}",
+            "ref_bva": ref_bva,
+            "emi": emi_reminders(reference.year, reference.month),
+            "reminders": upcoming_reminders(Reminder.BUSINESS, today),
+            "reminder_scope": Reminder.BUSINESS,
+            "reminder_lead_days": REMINDER_LEAD_DAYS,
+            "greeting": _greeting(timezone.localtime()),
         },
     )
 
@@ -189,6 +258,8 @@ def transaction_list(request):
 @login_required
 def transaction_create(request):
     initial = {"date": timezone.localdate()}
+    if request.GET.get("entry_type") in {Transaction.DEBIT, Transaction.CREDIT}:
+        initial["entry_type"] = request.GET["entry_type"]
     form = TransactionForm(request.POST or None, request.FILES or None, initial=initial)
     if request.method == "POST" and form.is_valid():
         form.save()
@@ -296,16 +367,36 @@ def transfer_delete(request, group):
 
 @login_required
 def budget_list(request):
+    """Budgets for one week, month or year, each compared with the actual expenses of that same period."""
     year, month = get_selected_period(request)
+    period = request.GET.get("period", Budget.MONTHLY)
+    if period not in dict(Budget.PERIOD_CHOICES):
+        period = Budget.MONTHLY
     category_id = request.GET.get("category", "")
     year_filter = request.GET.get("filter_year")
-    if year_filter:
+    if year_filter and year_filter.isdigit() and 2000 <= int(year_filter) <= 2100:
         year = int(year_filter)
         request.session["period_year"] = year
-    bva = budget_vs_actual(year, month)
-    budgets = Budget.objects.filter(year=year, month=month).select_related("category")
+
+    today = timezone.localdate()
+    if period == Budget.WEEKLY:
+        week_start, week_end = week_bounds(parse_date(request.GET.get("week")) or today)
+        bva = budget_period_report(Budget.WEEKLY, week_start, week_end)
+        period_start, period_end = week_start, week_end
+        period_title = f"Week of {week_start:%d %b} – {week_end:%d %b %Y}"
+        add_query = f"?period=weekly&week={week_start.isoformat()}"
+    elif period == Budget.YEARLY:
+        period_start, period_end = year_bounds(year)
+        bva = budget_period_report(Budget.YEARLY, period_start, period_end)
+        period_title = f"Year {year}"
+        add_query = f"?period=yearly&year={year}"
+    else:
+        bva = budget_vs_actual(year, month)
+        period_start, period_end = month_bounds(year, month)
+        period_title = f"{month_name(month)} {year}"
+        add_query = f"?period=monthly&year={year}&month={month}"
+
     if category_id:
-        budgets = budgets.filter(category_id=category_id)
         bva["rows"] = [row for row in bva["rows"] if str(row["category_id"]) == str(category_id)]
         bva["unbudgeted"] = [row for row in bva["unbudgeted"] if str(row["category_id"]) == str(category_id)]
     return render(
@@ -313,21 +404,43 @@ def budget_list(request):
         "finance/budget_list.html",
         {
             "bva": bva,
-            "budgets": budgets,
+            "period": period,
+            "period_choices": Budget.PERIOD_CHOICES,
+            "period_title": period_title,
+            "period_start": period_start,
+            "period_end": period_end,
+            "prev_week": (period_start - timedelta(days=7)).isoformat() if period == Budget.WEEKLY else "",
+            "next_week": (period_start + timedelta(days=7)).isoformat() if period == Budget.WEEKLY else "",
+            "add_query": add_query,
             "category_id": category_id,
             "expense_categories": Category.objects.filter(category_type=Category.EXPENSE),
         },
     )
 
 
+def _budget_back_url(budget):
+    """Budget page URL that reopens the tab and period a budget belongs to."""
+    url = reverse("finance:budget_list")
+    if budget.period == Budget.WEEKLY:
+        return f"{url}?period=weekly&week={budget.week_start.isoformat()}"
+    if budget.period == Budget.YEARLY:
+        return f"{url}?period=yearly&filter_year={budget.year}"
+    return f"{url}?period=monthly&filter_year={budget.year}&month={budget.month}"
+
+
 @login_required
 def budget_create(request):
     year, month = get_selected_period(request)
-    form = BudgetForm(request.POST or None, initial={"year": year, "month": month})
+    initial = {"year": year, "month": month, "period": Budget.MONTHLY}
+    if request.GET.get("period") in dict(Budget.PERIOD_CHOICES):
+        initial["period"] = request.GET["period"]
+    if parse_date(request.GET.get("week")):
+        initial["week_of"] = parse_date(request.GET["week"])
+    form = BudgetForm(request.POST or None, initial=initial)
     if request.method == "POST" and form.is_valid():
-        form.save()
-        messages.success(request, "Budget saved.")
-        return redirect("finance:budget_list")
+        budget = form.save()
+        messages.success(request, f"{budget.get_period_display()} budget saved for {budget.period_label()}.")
+        return redirect(_budget_back_url(budget))
     return render(request, "finance/budget_form.html", {"form": form, "title": "Add budget"})
 
 
@@ -336,9 +449,9 @@ def budget_edit(request, pk):
     budget = get_object_or_404(Budget, pk=pk)
     form = BudgetForm(request.POST or None, instance=budget)
     if request.method == "POST" and form.is_valid():
-        form.save()
+        budget = form.save()
         messages.success(request, "Budget updated.")
-        return redirect("finance:budget_list")
+        return redirect(_budget_back_url(budget))
     return render(request, "finance/budget_form.html", {"form": form, "title": "Edit budget"})
 
 
@@ -346,9 +459,10 @@ def budget_edit(request, pk):
 def budget_delete(request, pk):
     budget = get_object_or_404(Budget, pk=pk)
     if request.method == "POST":
+        back = _budget_back_url(budget)
         budget.delete()
         messages.success(request, "Budget deleted.")
-        return redirect("finance:budget_list")
+        return redirect(back)
     return render(request, "finance/confirm_delete.html", {"object": budget, "object_type": "budget"})
 
 
@@ -664,6 +778,9 @@ def personal_dashboard(request):
             "recent": PersonalTransaction.objects.select_related("category", "credit_card")[:10],
             "debts": debt_summary(),
             "cards": card_summary(),
+            "reminders": upcoming_reminders(Reminder.PERSONAL),
+            "reminder_scope": Reminder.PERSONAL,
+            "reminder_lead_days": REMINDER_LEAD_DAYS,
             "chart": {
                 "cat_labels": [row["category"] for row in by_cat],
                 "cat_values": [str(row["total"]) for row in by_cat],
@@ -1152,3 +1269,91 @@ def personal_card_entry_delete(request, pk):
     entry.delete()
     messages.success(request, "Card entry removed. The outstanding balance has been updated.")
     return redirect("finance:personal_card_detail", pk=card_pk)
+
+
+# --- Reminders (custom due dates shown on the business or personal dashboard) --
+
+
+def _reminder_scope(value):
+    return value if value in {Reminder.BUSINESS, Reminder.PERSONAL} else Reminder.BUSINESS
+
+
+def _reminder_list_url(scope):
+    return f"{reverse('finance:reminder_list')}?scope={_reminder_scope(scope)}"
+
+
+@login_required
+def reminder_list(request):
+    scope = _reminder_scope(request.GET.get("scope"))
+    reminders = Reminder.objects.filter(scope=scope)
+    return render(
+        request,
+        "finance/reminder_list.html",
+        {
+            "scope": scope,
+            "scope_label": dict(Reminder.SCOPE_CHOICES)[scope],
+            "open_reminders": [r for r in reminders if not r.is_done],
+            "done_reminders": [r for r in reminders if r.is_done],
+            "upcoming": upcoming_reminders(scope),
+            "reminder_scope": scope,
+            "reminder_lead_days": REMINDER_LEAD_DAYS,
+            "today": timezone.localdate(),
+        },
+    )
+
+
+@login_required
+def reminder_create(request):
+    scope = _reminder_scope(request.GET.get("scope"))
+    form = ReminderForm(request.POST or None, initial={"scope": scope, "due_date": timezone.localdate()})
+    if request.method == "POST" and form.is_valid():
+        reminder = form.save()
+        messages.success(request, "Reminder added.")
+        return redirect(_reminder_list_url(reminder.scope))
+    return render(request, "finance/reminder_form.html", {"form": form, "title": "Add reminder", "scope": scope, "reminder_lead_days": REMINDER_LEAD_DAYS})
+
+
+@login_required
+def reminder_edit(request, pk):
+    reminder = get_object_or_404(Reminder, pk=pk)
+    form = ReminderForm(request.POST or None, instance=reminder)
+    if request.method == "POST" and form.is_valid():
+        reminder = form.save()
+        messages.success(request, "Reminder updated.")
+        return redirect(_reminder_list_url(reminder.scope))
+    return render(
+        request, "finance/reminder_form.html", {"form": form, "title": "Edit reminder", "scope": reminder.scope, "reminder_lead_days": REMINDER_LEAD_DAYS}
+    )
+
+
+@login_required
+@require_POST
+def reminder_done(request, pk):
+    reminder = get_object_or_404(Reminder, pk=pk, is_done=False)
+    reminder.mark_done()
+    if reminder.is_done:
+        messages.success(request, f"“{reminder.title}” marked as done.")
+    else:
+        messages.success(request, f"“{reminder.title}” done. Next due {reminder.due_date:%d %b %Y}.")
+    return redirect(_safe_next(request, _reminder_list_url(reminder.scope)))
+
+
+@login_required
+@require_POST
+def reminder_reopen(request, pk):
+    reminder = get_object_or_404(Reminder, pk=pk, is_done=True)
+    reminder.is_done = False
+    reminder.save(update_fields=["is_done", "updated_at"])
+    messages.success(request, f"“{reminder.title}” reopened.")
+    return redirect(_reminder_list_url(reminder.scope))
+
+
+@login_required
+def reminder_delete(request, pk):
+    reminder = get_object_or_404(Reminder, pk=pk)
+    if request.method == "POST":
+        scope = reminder.scope
+        reminder.delete()
+        messages.success(request, "Reminder deleted.")
+        return redirect(_reminder_list_url(scope))
+    return render(request, "finance/confirm_delete.html", {"object": reminder, "object_type": "reminder"})

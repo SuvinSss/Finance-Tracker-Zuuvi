@@ -16,6 +16,7 @@ from .models import (
     Loan,
     PersonalDebt,
     PersonalTransaction,
+    Reminder,
     Transaction,
 )
 from .money import ZERO, as_money
@@ -120,12 +121,13 @@ def utilization_status(budget: Decimal, actual: Decimal, threshold: int) -> tupl
     remaining = as_money(budget - actual)
     if budget <= 0:
         return remaining, ZERO, STATUS_UNBUDGETED
-    utilization = as_money((actual / budget) * Decimal("100"))
+    exact = (actual / budget) * Decimal("100")
+    utilization = as_money(exact)  # rounded for display only
     if actual > budget:
         status = STATUS_OVER
     elif actual == budget:
         status = STATUS_FULL
-    elif utilization >= Decimal(threshold):
+    elif exact >= Decimal(threshold):  # compare the unrounded value, so 89.995% stays below a 90% threshold
         status = STATUS_NEAR
     else:
         status = STATUS_WITHIN
@@ -137,7 +139,7 @@ def budget_vs_actual(year: int, month: int, threshold: int | None = None) -> dic
         threshold = CompanySettings.get_solo().budget_warning_threshold
 
     budgets = list(
-        Budget.objects.filter(year=year, month=month).select_related("category")
+        Budget.objects.filter(period=Budget.MONTHLY, year=year, month=month).select_related("category")
     )
     actual_map = {
         row["category_id"]: as_money(row["actual"])
@@ -254,6 +256,230 @@ def next_month_run_estimate(year: int, month: int) -> dict:
         "needed": needed,
         "cash_on_hand": cash,
         "shortfall": as_money(needed - cash) if cash < needed else ZERO,
+    }
+
+
+# ---------------------------------------------------------------------------
+# Budget periods (weekly / monthly / yearly) and dashboard comparisons.
+#
+# A comparison puts the actual expenses of the selected dashboard dates next to ONE budget per
+# category. The budget is never converted, pro-rated or added to another budget, so a week's
+# spending can be compared with a monthly budget exactly as the owner asked.
+# ---------------------------------------------------------------------------
+COMPARE_WITHIN = "Within budget"
+COMPARE_NEAR = "Near limit"
+COMPARE_OVER = "Over budget"
+COMPARE_NOT_SET = "Budget not set"
+
+_PERIOD_ORDER = [Budget.WEEKLY, Budget.MONTHLY, Budget.YEARLY]
+
+
+def comparison_view_period(kind: str, start: date | None, end: date | None) -> str | None:
+    """Which budget period the dashboard view is closest to: weekly, monthly, yearly, or None (All Time)."""
+    if kind == "week":
+        return Budget.WEEKLY
+    if kind == "month":
+        return Budget.MONTHLY
+    if kind == "year":
+        return Budget.YEARLY
+    if kind == "custom" and start and end:
+        days = (end - start).days + 1
+        if days <= 7:
+            return Budget.WEEKLY
+        if days <= 31:
+            return Budget.MONTHLY
+        return Budget.YEARLY
+    return None
+
+
+def applicable_budgets(view_period: str | None, reference: date) -> dict:
+    """
+    One budget per expense category for a comparison.
+
+    Starting at the view's own period and moving to longer periods only, take the first budget
+    whose period contains `reference`:
+      weekly view  -> weekly, then monthly, then yearly
+      monthly view -> monthly, then yearly
+      yearly view  -> yearly
+    Shorter budget periods are never used for a longer view, and budgets are never summed.
+    """
+    if view_period is None:
+        return {}
+    candidates = _PERIOD_ORDER[_PERIOD_ORDER.index(view_period):]
+    monday = reference - timedelta(days=reference.weekday())
+    lookups = {
+        Budget.WEEKLY: {"period": Budget.WEEKLY, "week_start": monday},
+        Budget.MONTHLY: {"period": Budget.MONTHLY, "year": reference.year, "month": reference.month},
+        Budget.YEARLY: {"period": Budget.YEARLY, "year": reference.year},
+    }
+    chosen = {}
+    for period in candidates:
+        for budget in Budget.objects.filter(**lookups[period]).select_related("category"):
+            chosen.setdefault(budget.category_id, budget)
+    return chosen
+
+
+def compare_status(budget_amount: Decimal | None, actual: Decimal, threshold: int) -> tuple[Decimal | None, str]:
+    """Percentage of the budget used (not capped) and the dashboard status for it."""
+    if budget_amount is None or budget_amount <= 0:
+        return None, COMPARE_NOT_SET
+    exact = actual / budget_amount * Decimal("100")  # status uses the exact ratio; only the display is rounded
+    pct = as_money(exact)
+    if exact > Decimal("100"):
+        return pct, COMPARE_OVER
+    if exact >= Decimal(threshold):
+        return pct, COMPARE_NEAR
+    return pct, COMPARE_WITHIN
+
+
+def budget_comparison(kind: str, start: date | None, end: date | None, today: date | None = None,
+                      threshold: int | None = None) -> dict:
+    """
+    Category actuals for the selected dates compared with the applicable budget (see applicable_budgets).
+
+    For All Time (no dates) there is no budget comparison: only actual expenses per category.
+    """
+    if threshold is None:
+        threshold = CompanySettings.get_solo().budget_warning_threshold
+    today = today or timezone.localdate()
+    view_period = comparison_view_period(kind, start, end)
+    if kind == "custom":
+        reference = end
+    else:
+        reference = min(end, today) if end else today
+    budgets = applicable_budgets(view_period, reference) if view_period else {}
+
+    actual_map = {}
+    names = {}
+    for row in expenses_by_category(start=start, end=end) if start and end else expenses_by_category():
+        if row["category_id"]:
+            actual_map[row["category_id"]] = row["actual"]
+            names[row["category_id"]] = row["category"]
+
+    rows = []
+    for category_id in set(actual_map) | set(budgets):
+        budget = budgets.get(category_id)
+        actual = actual_map.get(category_id, ZERO)
+        amount = as_money(budget.amount) if budget else None
+        pct, status = compare_status(amount, actual, threshold)
+        rows.append(
+            {
+                "category_id": category_id,
+                "category": budget.category.name if budget else names.get(category_id, "Unknown"),
+                "budget": budget,
+                "budget_amount": amount,
+                "budget_period": budget.period if budget else None,
+                "budget_period_display": budget.get_period_display() if budget else "",
+                "budget_period_label": budget.period_label() if budget else "",
+                # Custom dates are never a whole budget period, so they are always labelled.
+                "cross_period": bool(budget) and (kind == "custom" or budget.period != view_period),
+                "actual": actual,
+                "pct": pct,
+                "difference": as_money(amount - actual) if budget else None,
+                "status": status,
+            }
+        )
+
+    rank = {COMPARE_OVER: 0, COMPARE_NEAR: 1, COMPARE_WITHIN: 2, COMPARE_NOT_SET: 3}
+    rows.sort(key=lambda r: (rank[r["status"]], -(r["pct"] or ZERO), -r["actual"], r["category"]))
+
+    budgeted = [r for r in rows if r["budget"]]
+    applied_total = as_money(sum((r["budget_amount"] for r in budgeted), ZERO))
+    budgeted_actual = as_money(sum((r["actual"] for r in budgeted), ZERO))
+    unbudgeted_actual = as_money(sum((r["actual"] for r in rows if not r["budget"]), ZERO))
+    overall_pct, overall_status = compare_status(applied_total if budgeted else None, budgeted_actual, threshold)
+    mix = {
+        label: sum(1 for r in budgeted if r["budget_period"] == period)
+        for period, label in Budget.PERIOD_CHOICES
+    }
+    return {
+        "rows": rows,
+        "view_period": view_period,
+        "reference": reference,
+        "has_budgets": bool(budgeted),
+        "applied_total": applied_total,
+        "budgeted_actual": budgeted_actual,
+        "unbudgeted_actual": unbudgeted_actual,
+        "total_actual": as_money(budgeted_actual + unbudgeted_actual),
+        "difference": as_money(applied_total - budgeted_actual),
+        "pct": overall_pct,
+        "status": overall_status,
+        "mix": [(label, count) for label, count in mix.items() if count],
+        "over_count": sum(1 for r in rows if r["status"] == COMPARE_OVER),
+        "near_count": sum(1 for r in rows if r["status"] == COMPARE_NEAR),
+        "threshold": threshold,
+    }
+
+
+def budget_period_report(period: str, start: date, end: date, threshold: int | None = None) -> dict:
+    """
+    Weekly or yearly budgets against the actual expenses of that same week or year.
+
+    Same shape and status rules as budget_vs_actual (which stays the monthly calculation), so the
+    budget page can show all three periods the same way.
+    """
+    if threshold is None:
+        threshold = CompanySettings.get_solo().budget_warning_threshold
+    filters = {"period": period}
+    if period == Budget.WEEKLY:
+        filters["week_start"] = start
+    else:
+        filters["year"] = start.year
+    budgets = list(Budget.objects.filter(**filters).select_related("category"))
+    actual_map = {
+        row["category_id"]: row["actual"]
+        for row in expenses_by_category(start=start, end=end)
+        if row["category_id"]
+    }
+    names = {row["category_id"]: row["category"] for row in expenses_by_category(start=start, end=end)}
+
+    rows, total_budget, total_actual_budgeted = [], ZERO, ZERO
+    for budget in budgets:
+        actual = actual_map.pop(budget.category_id, ZERO)
+        remaining, utilization, status = utilization_status(budget.amount, actual, threshold)
+        total_budget += as_money(budget.amount)
+        total_actual_budgeted += actual
+        rows.append(
+            {
+                "budget_id": budget.id,
+                "category_id": budget.category_id,
+                "category": budget.category.name,
+                "budget": as_money(budget.amount),
+                "actual": actual,
+                "remaining": remaining,
+                "utilization": utilization,
+                "status": status,
+                "notes": budget.notes,
+                "has_budget": True,
+            }
+        )
+    unbudgeted, unbudgeted_actual = [], ZERO
+    for category_id, actual in actual_map.items():
+        unbudgeted_actual += actual
+        unbudgeted.append(
+            {
+                "budget_id": None,
+                "category_id": category_id,
+                "category": names.get(category_id, "Unknown"),
+                "budget": ZERO,
+                "actual": actual,
+                "remaining": as_money(-actual),
+                "utilization": None,
+                "status": STATUS_UNBUDGETED,
+                "notes": "",
+                "has_budget": False,
+            }
+        )
+    return {
+        "rows": rows,
+        "unbudgeted": unbudgeted,
+        "total_budget": total_budget,
+        "total_actual": as_money(total_actual_budgeted + unbudgeted_actual),
+        "budgeted_actual": total_actual_budgeted,
+        "unbudgeted_actual": unbudgeted_actual,
+        "remaining_budget": as_money(total_budget - total_actual_budgeted - unbudgeted_actual),
+        "warnings": [r for r in rows if r["status"] in {STATUS_NEAR, STATUS_FULL, STATUS_OVER}],
+        "threshold": threshold,
     }
 
 
@@ -776,3 +1002,126 @@ def card_statements(card: CreditCard, today: date | None = None, count: int = 6)
 def year_choices():
     current = timezone.localdate().year
     return list(range(current - 5, current + 3))
+
+
+# --- Upcoming due dates (dashboard reminders) -----------------------------------
+
+REMINDER_LEAD_DAYS = 3
+REMINDER_OVERDUE = "overdue"
+REMINDER_TODAY = "today"
+REMINDER_SOON = "soon"
+
+
+def _reminder_row(kind: str, title: str, subtitle: str, due: date, amount, today: date, **extra) -> dict:
+    days_left = (due - today).days
+    if days_left < 0:
+        state = REMINDER_OVERDUE
+    elif days_left == 0:
+        state = REMINDER_TODAY
+    else:
+        state = REMINDER_SOON
+    return {
+        "kind": kind,
+        "title": title,
+        "subtitle": subtitle,
+        "due_date": due,
+        "days_left": days_left,
+        "days_overdue": -days_left if days_left < 0 else 0,
+        "amount": as_money(amount) if amount is not None else None,
+        "state": state,
+        **extra,
+    }
+
+
+def upcoming_reminders(scope: str, today: date | None = None, lead_days: int = REMINDER_LEAD_DAYS) -> list[dict]:
+    """
+    Unpaid items due within `lead_days` days from today, plus anything already overdue (oldest first).
+
+    Business: loan EMIs and business reminders. Personal: credit card bills, money lent/borrowed
+    dues and personal reminders. Read-only: it only reuses the existing status helpers.
+    """
+    today = today or timezone.localdate()
+    horizon = today + timedelta(days=lead_days)
+    rows = []
+
+    if scope == Reminder.BUSINESS:
+        for loan in Loan.objects.filter(is_active=True).prefetch_related("emi_payments"):
+            for row in loan_status(loan, today)["schedule"]:
+                if row["state"] != EMI_PAID and row["due_date"] <= horizon:
+                    rows.append(
+                        _reminder_row(
+                            "emi",
+                            f"{loan.name} EMI",
+                            f"{row['emi_month']:%b %Y} instalment · {loan.lender}",
+                            row["due_date"],
+                            loan.emi_amount,
+                            today,
+                            loan=loan,
+                            emi_month=row["emi_month"],
+                        )
+                    )
+    elif scope == Reminder.PERSONAL:
+        threshold = CompanySettings.get_solo().budget_warning_threshold
+        for card in CreditCard.objects.filter(is_active=True):
+            status = card_status(card, today, threshold)
+            if status["amount_due"] > 0 and status["due_date"] and status["due_date"] <= horizon:
+                rows.append(
+                    _reminder_row(
+                        "card",
+                        f"{card} bill",
+                        "Credit card bill",
+                        status["due_date"],
+                        status["amount_due"],
+                        today,
+                        card=card,
+                    )
+                )
+        for debt in PersonalDebt.objects.prefetch_related("payments"):
+            status = debt_status(debt, today)
+            if status["settled"]:
+                continue
+            title = f"To receive from {debt.counterparty}" if debt.is_lent else f"To pay {debt.counterparty}"
+            if debt.has_emi_plan:
+                for row in status["schedule"]:
+                    if row["balance"] > 0 and row["due_date"] <= horizon:
+                        rows.append(
+                            _reminder_row(
+                                "debt",
+                                title,
+                                f"Instalment {row['number']} of {debt.tenure_months}",
+                                row["due_date"],
+                                row["balance"],
+                                today,
+                                debt=debt,
+                            )
+                        )
+            elif debt.due_date and debt.due_date <= horizon:
+                rows.append(
+                    _reminder_row(
+                        "debt",
+                        title,
+                        "Money lent" if debt.is_lent else "Money borrowed",
+                        debt.due_date,
+                        status["outstanding"],
+                        today,
+                        debt=debt,
+                    )
+                )
+    else:
+        return []
+
+    for reminder in Reminder.objects.filter(scope=scope, is_done=False, due_date__lte=horizon):
+        rows.append(
+            _reminder_row(
+                "custom",
+                reminder.title,
+                reminder.get_repeat_display() if reminder.is_recurring else "Reminder",
+                reminder.due_date,
+                reminder.amount,
+                today,
+                reminder=reminder,
+            )
+        )
+
+    rows.sort(key=lambda r: (r["due_date"], r["title"]))
+    return rows

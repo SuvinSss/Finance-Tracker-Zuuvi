@@ -1,0 +1,97 @@
+{% extends "base.html" %}
+{% load money_tags %}
+{% block title %}{% if scope == "personal" %}Personal reminders{% else %}Reminders{% endif %}{% endblock %}
+{% block heading %}{% if scope == "personal" %}Personal reminders{% else %}Reminders{% endif %}{% endblock %}
+{% block subtitle %}Due dates you don't want to miss · shown on the {% if scope == "personal" %}Personal{% else %}business{% endif %} dashboard {{ reminder_lead_days }} days ahead{% endblock %}
+{% block period %}{% endblock %}
+{% block page_actions %}
+  <a class="btn btn-primary" href="{% url 'finance:reminder_create' %}?scope={{ scope }}"><i data-lucide="plus"></i> Add reminder</a>
+{% endblock %}
+
+{% block content %}
+<nav class="z-tabs mb-3" aria-label="Reminder type">
+  <a class="nav-link {% if scope == 'business' %}active{% endif %}" href="?scope=business">Business (Zuuvi)</a>
+  <a class="nav-link {% if scope == 'personal' %}active{% endif %}" href="?scope=personal">Personal</a>
+</nav>
+
+{% include "includes/reminders_card.html" with reminders=upcoming %}
+
+<section class="z-card mb-3">
+  <div class="z-card-header">
+    <h2 class="section-title"><i data-lucide="bell"></i> Your reminders</h2>
+    <span class="small text-secondary">{{ open_reminders|length }} open</span>
+  </div>
+  {% if open_reminders %}
+  <div class="table-responsive">
+    <table class="table table-flush align-middle">
+      <thead><tr><th>Reminder</th><th>Due date</th><th>Repeats</th><th class="text-end">Amount</th><th class="text-end"><span class="visually-hidden">Actions</span></th></tr></thead>
+      <tbody>
+        {% for r in open_reminders %}
+        <tr>
+          <td>
+            <span class="fw-semibold d-block">{{ r.title }}</span>
+            {% if r.notes %}<span class="small text-secondary">{{ r.notes|truncatechars:80 }}</span>{% endif %}
+          </td>
+          <td class="text-nowrap">
+            {{ r.due_date|date:"d M Y" }}
+            {% if r.due_date < today %}<span class="pill pill-danger ms-1">Overdue</span>{% elif r.due_date == today %}<span class="pill pill-warning ms-1">Today</span>{% endif %}
+          </td>
+          <td>{% if r.is_recurring %}<span class="pill pill-info">{{ r.get_repeat_display }}</span>{% else %}<span class="pill pill-muted">One time</span>{% endif %}</td>
+          <td class="text-end tabular">{% if r.amount is not None %}{{ r.amount|inr }}{% else %}—{% endif %}</td>
+          <td class="text-end">
+            <span class="row-actions">
+              <form class="d-inline" method="post" action="{% url 'finance:reminder_done' r.pk %}">
+                {% csrf_token %}
+                <button class="btn btn-sm btn-ghost btn-square" type="submit" title="Mark done" aria-label="Mark {{ r.title }} done"><i data-lucide="check"></i></button>
+              </form>
+              <a class="btn btn-sm btn-ghost btn-square" href="{% url 'finance:reminder_edit' r.pk %}" title="Edit" aria-label="Edit {{ r.title }}"><i data-lucide="pencil"></i></a>
+              <a class="btn btn-sm btn-ghost-danger btn-square" href="{% url 'finance:reminder_delete' r.pk %}" title="Delete" aria-label="Delete {{ r.title }}"><i data-lucide="trash-2"></i></a>
+            </span>
+          </td>
+        </tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+  {% else %}
+  <div class="empty-state">
+    <div class="es-icon"><i data-lucide="bell-plus"></i></div>
+    <h3>No reminders yet</h3>
+    <p>Add due dates like {% if scope == "personal" %}insurance premiums, school fees or rent{% else %}GST filing, office rent or insurance renewals{% endif %}.</p>
+    <a class="btn btn-sm btn-primary" href="{% url 'finance:reminder_create' %}?scope={{ scope }}"><i data-lucide="plus"></i> Add reminder</a>
+  </div>
+  {% endif %}
+</section>
+
+{% if done_reminders %}
+<section class="z-card">
+  <div class="z-card-header">
+    <h2 class="section-title"><i data-lucide="check-check"></i> Done</h2>
+    <button class="btn btn-sm btn-ghost" type="button" data-bs-toggle="collapse" data-bs-target="#doneReminders" aria-expanded="false" aria-controls="doneReminders">Show {{ done_reminders|length }} <i data-lucide="chevron-down"></i></button>
+  </div>
+  <div class="collapse" id="doneReminders">
+    <div class="table-responsive">
+      <table class="table table-flush align-middle">
+        <tbody>
+          {% for r in done_reminders %}
+          <tr>
+            <td class="text-secondary">{{ r.title }}</td>
+            <td class="text-secondary text-nowrap">{{ r.due_date|date:"d M Y" }}</td>
+            <td class="text-end">
+              <span class="row-actions">
+                <form class="d-inline" method="post" action="{% url 'finance:reminder_reopen' r.pk %}">
+                  {% csrf_token %}
+                  <button class="btn btn-sm btn-ghost" type="submit"><i data-lucide="rotate-ccw"></i> Reopen</button>
+                </form>
+                <a class="btn btn-sm btn-ghost-danger btn-square" href="{% url 'finance:reminder_delete' r.pk %}" title="Delete" aria-label="Delete {{ r.title }}"><i data-lucide="trash-2"></i></a>
+              </span>
+            </td>
+          </tr>
+          {% endfor %}
+        </tbody>
+      </table>
+    </div>
+  </div>
+</section>
+{% endif %}
+{% endblock %}

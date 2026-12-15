@@ -4,118 +4,153 @@
 {% block title %}Transactions{% endblock %}
 {% block heading %}Transactions{% endblock %}
 {% block subtitle %}Search, filter, and keep every inflow and outflow on record{% endblock %}
+{% block page_actions %}
+  <a class="btn btn-outline-secondary" href="{% url 'finance:transfer_create' %}"><i data-lucide="arrow-left-right"></i> Transfer between accounts</a>
+  <a class="btn btn-primary" href="{% url 'finance:transaction_create' %}"><i data-lucide="plus"></i> Add transaction</a>
+{% endblock %}
 
 {% block content %}
-<div class="d-flex flex-wrap gap-2 mb-3">
-  <a class="btn btn-primary" href="{% url 'finance:transaction_create' %}">Add transaction</a>
-  <a class="btn btn-outline-primary" href="{% url 'finance:transfer_create' %}">Transfer between accounts</a>
-</div>
-
-<form class="card card-soft p-3 mb-3" method="get">
+<form class="z-card filter-bar mb-3" method="get" role="search" aria-label="Filter transactions">
   <div class="row g-2 align-items-end">
-    <div class="col-md-3">
+    <div class="col-12 col-md-5 col-xl-4">
       <label class="form-label" for="q">Search</label>
-      <input class="form-control" id="q" name="q" value="{{ q }}" placeholder="Description or reference">
+      <div class="position-relative">
+        <input class="form-control ps-5" id="q" type="search" name="q" value="{{ q }}" placeholder="Description, reference or notes">
+        <i data-lucide="search" class="position-absolute text-secondary" style="left: 0.9rem; top: 50%; transform: translateY(-50%);"></i>
+      </div>
     </div>
-    <div class="col-md-2">
-      <label class="form-label" for="start">From</label>
-      <input class="form-control" id="start" type="date" name="start" value="{{ start }}">
-    </div>
-    <div class="col-md-2">
-      <label class="form-label" for="end">To</label>
-      <input class="form-control" id="end" type="date" name="end" value="{{ end }}">
-    </div>
-    <div class="col-md-2">
+    <div class="col-6 col-md-3 col-xl-2">
       <label class="form-label" for="entry_type">Type</label>
       <select class="form-select" id="entry_type" name="entry_type">
-        <option value="">All</option>
-        <option value="debit" {% if entry_type == "debit" %}selected{% endif %}>Debit</option>
-        <option value="credit" {% if entry_type == "credit" %}selected{% endif %}>Credit</option>
+        <option value="">All types</option>
+        <option value="credit" {% if entry_type == "credit" %}selected{% endif %}>Money in (credit)</option>
+        <option value="debit" {% if entry_type == "debit" %}selected{% endif %}>Money out (debit)</option>
       </select>
     </div>
-    <div class="col-md-3">
-      <label class="form-label" for="category">Category</label>
-      <select class="form-select" id="category" name="category">
-        <option value="">All</option>
-        {% for cat in categories %}
-          <option value="{{ cat.pk }}" {% if category_id|stringformat:"s" == cat.pk|stringformat:"s" %}selected{% endif %}>{{ cat }}</option>
-        {% endfor %}
-      </select>
-    </div>
-    <div class="col-md-3">
-      <label class="form-label" for="account">Account</label>
-      <select class="form-select" id="account" name="account">
-        <option value="">All</option>
-        {% for acc in accounts %}
-          <option value="{{ acc.pk }}" {% if account_id|stringformat:"s" == acc.pk|stringformat:"s" %}selected{% endif %}>{{ acc }}</option>
-        {% endfor %}
-      </select>
-    </div>
-    <div class="col-md-2">
-      <label class="form-label" for="sort">Sort</label>
+    <div class="col-6 col-md-4 col-xl-2">
+      <label class="form-label" for="sort">Sort by</label>
       <select class="form-select" id="sort" name="sort">
         <option value="-date" {% if sort == "-date" %}selected{% endif %}>Date (newest)</option>
         <option value="date" {% if sort == "date" %}selected{% endif %}>Date (oldest)</option>
         <option value="-amount" {% if sort == "-amount" %}selected{% endif %}>Amount (high)</option>
         <option value="amount" {% if sort == "amount" %}selected{% endif %}>Amount (low)</option>
+        <option value="description" {% if sort == "description" %}selected{% endif %}>Description (A–Z)</option>
+        <option value="-description" {% if sort == "-description" %}selected{% endif %}>Description (Z–A)</option>
       </select>
     </div>
-    <div class="col-md-2">
-      <div class="form-check mt-4">
-        <input class="form-check-input" type="checkbox" name="all" value="1" id="all" {% if showing_all %}checked{% endif %}>
-        <label class="form-check-label" for="all">All dates</label>
-      </div>
+    <div class="col-12 col-xl-4 d-flex gap-2 justify-content-xl-end">
+      <button class="btn btn-outline-secondary d-xl-none flex-grow-1" type="button" data-bs-toggle="collapse" data-bs-target="#moreFilters" aria-expanded="false" aria-controls="moreFilters"><i data-lucide="sliders-horizontal"></i> More filters</button>
+      <a class="btn btn-ghost" href="{% url 'finance:transaction_list' %}">Reset</a>
+      <button class="btn btn-primary px-4" type="submit"><i data-lucide="filter"></i> Apply</button>
     </div>
-    <div class="col-md-2">
-      <button class="btn btn-primary w-100" type="submit">Filter</button>
+  </div>
+  <div class="collapse d-xl-block {% if start or end or category_id or account_id or showing_all %}show{% endif %}" id="moreFilters">
+    <div class="row g-2 align-items-end mt-1">
+      <div class="col-6 col-md-3 col-xl-2">
+        <label class="form-label" for="start">From</label>
+        <input class="form-control" id="start" type="date" name="start" value="{{ start }}">
+      </div>
+      <div class="col-6 col-md-3 col-xl-2">
+        <label class="form-label" for="end">To</label>
+        <input class="form-control" id="end" type="date" name="end" value="{{ end }}">
+      </div>
+      <div class="col-12 col-md-6 col-xl-3">
+        <label class="form-label" for="category">Category</label>
+        <select class="form-select" id="category" name="category">
+          <option value="">All categories</option>
+          {% for cat in categories %}
+            <option value="{{ cat.pk }}" {% if category_id|stringformat:"s" == cat.pk|stringformat:"s" %}selected{% endif %}>{{ cat }}</option>
+          {% endfor %}
+        </select>
+      </div>
+      <div class="col-12 col-md-6 col-xl-3">
+        <label class="form-label" for="account">Account</label>
+        <select class="form-select" id="account" name="account">
+          <option value="">All accounts</option>
+          {% for acc in accounts %}
+            <option value="{{ acc.pk }}" {% if account_id|stringformat:"s" == acc.pk|stringformat:"s" %}selected{% endif %}>{{ acc }}</option>
+          {% endfor %}
+        </select>
+      </div>
+      <div class="col-12 col-md-6 col-xl-2">
+        <div class="form-check mb-2">
+          <input class="form-check-input" type="checkbox" name="all" value="1" id="all" {% if showing_all %}checked{% endif %}>
+          <label class="form-check-label" for="all">All dates</label>
+        </div>
+      </div>
     </div>
   </div>
 </form>
 
-<div class="card card-soft p-3">
-  <div class="table-responsive">
-    <table class="table align-middle">
+<section class="z-card">
+  <div class="z-card-header">
+    <h2 class="section-title"><i data-lucide="list"></i>
+      {% if start or end %}{{ start|default:"…" }} to {{ end|default:"…" }}{% elif showing_all %}All dates{% else %}{{ period_label }}{% endif %}
+    </h2>
+    <span class="small text-secondary">{{ page.paginator.count }} transaction{{ page.paginator.count|pluralize }}</span>
+  </div>
+  <div class="table-responsive table-to-cards">
+    <table class="table table-flush align-middle">
       <thead>
         <tr>
           <th>Date</th>
-          <th>Type</th>
           <th>Description</th>
           <th>Category</th>
           <th>Account</th>
-          <th>Reference</th>
+          <th>Type</th>
           <th class="text-end">Amount</th>
-          <th></th>
+          <th class="text-end"><span class="visually-hidden">Actions</span></th>
         </tr>
       </thead>
       <tbody>
         {% for txn in page %}
         <tr>
-          <td>{{ txn.date }}</td>
-          <td>{{ txn.get_entry_type_display }}</td>
-          <td><a href="{% url 'finance:transaction_detail' txn.pk %}">{{ txn.description }}</a></td>
-          <td>{% if txn.kind == "transfer" %}<span class="badge text-bg-secondary">Transfer</span>{% else %}{{ txn.category }}{% endif %}</td>
-          <td>{{ txn.account }}</td>
-          <td>{{ txn.reference_number|default:"—" }}</td>
-          <td class="text-end">{% if txn.entry_type == "debit" %}-{% endif %}{{ txn.amount|inr }}</td>
-          <td class="text-end text-nowrap">
-            <a class="btn btn-sm btn-outline-secondary" href="{% url 'finance:transaction_edit' txn.pk %}">Edit</a>
-            <a class="btn btn-sm btn-outline-danger" href="{% url 'finance:transaction_delete' txn.pk %}">Delete</a>
+          <td class="text-nowrap text-secondary">{{ txn.date|date:"d M Y" }}</td>
+          <td>
+            <a href="{% url 'finance:transaction_detail' txn.pk %}">{{ txn.description }}</a>
+            {% if txn.reference_number %}<span class="sub">Ref: {{ txn.reference_number }}</span>{% endif %}
+          </td>
+          <td>{% if txn.kind == "transfer" %}<span class="text-secondary">Internal transfer</span>{% else %}{{ txn.category.name }}{% endif %}</td>
+          <td class="text-secondary">{{ txn.account }}</td>
+          <td>{% include "includes/txn_type_pill.html" %}</td>
+          <td class="text-end text-nowrap">{% include "includes/txn_amount.html" %}</td>
+          <td class="text-end">
+            <span class="row-actions">
+              <a class="btn btn-sm btn-ghost btn-square" href="{% url 'finance:transaction_edit' txn.pk %}" title="Edit" aria-label="Edit {{ txn.description }}"><i data-lucide="pencil"></i></a>
+              <a class="btn btn-sm btn-ghost-danger btn-square" href="{% url 'finance:transaction_delete' txn.pk %}" title="Delete" aria-label="Delete {{ txn.description }}"><i data-lucide="trash-2"></i></a>
+            </span>
           </td>
         </tr>
         {% empty %}
-        <tr><td colspan="8" class="text-secondary">No transactions match these filters.</td></tr>
+        <tr><td colspan="7">
+          <div class="empty-state">
+            <div class="es-icon"><i data-lucide="search-x"></i></div>
+            <h3>No transactions match these filters</h3>
+            <p>Try another month, tick “All dates”, or clear the filters.</p>
+            <a class="btn btn-sm btn-outline-secondary" href="{% url 'finance:transaction_list' %}">Clear filters</a>
+          </div>
+        </td></tr>
         {% endfor %}
       </tbody>
     </table>
   </div>
+  <div class="txn-cards">
+    {% for txn in page %}
+      {% include "includes/txn_card.html" %}
+    {% empty %}
+      <div class="empty-state"><div class="es-icon"><i data-lucide="search-x"></i></div><h3>No transactions match these filters</h3></div>
+    {% endfor %}
+  </div>
   {% if page.has_other_pages %}
-    <nav>
+  <div class="z-card-footer">
+    <span class="small text-secondary">Page {{ page.number }} of {{ page.paginator.num_pages }}</span>
+    <nav aria-label="Transaction pages">
       <ul class="pagination mb-0">
-        {% if page.has_previous %}<li class="page-item"><a class="page-link" href="?page={{ page.previous_page_number }}&q={{ q }}&entry_type={{ entry_type }}&category={{ category_id }}&account={{ account_id }}&start={{ start }}&end={{ end }}&sort={{ sort }}{% if showing_all %}&all=1{% endif %}">Previous</a></li>{% endif %}
-        <li class="page-item disabled"><span class="page-link">Page {{ page.number }} of {{ page.paginator.num_pages }}</span></li>
-        {% if page.has_next %}<li class="page-item"><a class="page-link" href="?page={{ page.next_page_number }}&q={{ q }}&entry_type={{ entry_type }}&category={{ category_id }}&account={{ account_id }}&start={{ start }}&end={{ end }}&sort={{ sort }}{% if showing_all %}&all=1{% endif %}">Next</a></li>{% endif %}
+        {% if page.has_previous %}<li class="page-item"><a class="page-link" href="?{% qs_replace page=page.previous_page_number %}">Previous</a></li>{% endif %}
+        {% if page.has_next %}<li class="page-item"><a class="page-link" href="?{% qs_replace page=page.next_page_number %}">Next</a></li>{% endif %}
       </ul>
     </nav>
+  </div>
   {% endif %}
-</div>
+</section>
 {% endblock %}

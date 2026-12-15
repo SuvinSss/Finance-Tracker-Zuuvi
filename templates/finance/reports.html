@@ -3,109 +3,197 @@
 {% block title %}Reports{% endblock %}
 {% block heading %}Reports{% endblock %}
 {% block subtitle %}Figures match the dashboard for the same month. Internal transfers are excluded from income and expenses.{% endblock %}
+{% block page_actions %}
+  <div class="dropdown">
+    <button class="btn btn-outline-secondary dropdown-toggle" type="button" data-bs-toggle="dropdown" aria-expanded="false"><i data-lucide="download"></i> Export CSV</button>
+    <div class="dropdown-menu dropdown-menu-end">
+      <a class="dropdown-item" href="?export=csv&report=budget"><i data-lucide="pie-chart"></i> Budget vs actual</a>
+      <a class="dropdown-item" href="?export=csv&report=income&start={{ start }}&end={{ end }}"><i data-lucide="arrow-left-right"></i> Income / expense</a>
+      <a class="dropdown-item" href="?export=csv&report=expense_category&start={{ start }}&end={{ end }}"><i data-lucide="tags"></i> Expense by category</a>
+      <a class="dropdown-item" href="?export=csv&report=monthly"><i data-lucide="calendar-range"></i> Monthly summary</a>
+    </div>
+  </div>
+{% endblock %}
 
 {% block content %}
-<form class="card card-soft p-3 mb-3" method="get">
+<form class="z-card filter-bar mb-3" method="get" aria-label="Report date range">
   <div class="row g-2 align-items-end">
-    <div class="col-md-3">
+    <div class="col-6 col-md-3">
       <label class="form-label" for="start">From date (optional)</label>
       <input class="form-control" id="start" type="date" name="start" value="{{ start }}">
     </div>
-    <div class="col-md-3">
+    <div class="col-6 col-md-3">
       <label class="form-label" for="end">To date (optional)</label>
       <input class="form-control" id="end" type="date" name="end" value="{{ end }}">
     </div>
-    <div class="col-md-3">
-      <button class="btn btn-primary" type="submit">Apply date range</button>
+    <div class="col-md-6 d-flex gap-2">
+      <button class="btn btn-primary" type="submit"><i data-lucide="calendar-check"></i> Apply date range</button>
+      {% if start or end %}<a class="btn btn-ghost" href="{% url 'finance:reports' %}">Clear</a>{% endif %}
+      <span class="small text-secondary align-self-center ms-md-2">Without a range, the month in the top bar is used.</span>
     </div>
   </div>
 </form>
 
-<div class="d-flex flex-wrap gap-2 mb-4">
-  <a class="btn btn-outline-secondary btn-sm" href="?export=csv&report=budget">Export budget vs actual CSV</a>
-  <a class="btn btn-outline-secondary btn-sm" href="?export=csv&report=income&start={{ start }}&end={{ end }}">Export income/expense CSV</a>
-  <a class="btn btn-outline-secondary btn-sm" href="?export=csv&report=expense_category&start={{ start }}&end={{ end }}">Export expense by category CSV</a>
-  <a class="btn btn-outline-secondary btn-sm" href="?export=csv&report=monthly">Export monthly summary CSV</a>
+<div class="d-flex align-items-center gap-2 mb-2">
+  <h2 class="section-title"><i data-lucide="calendar"></i> {{ period_label }}</h2>
+</div>
+<div class="row g-3 mb-3">
+  <div class="col-md-4">
+    <div class="stat-card"><span class="icon-chip chip-green"><i data-lucide="arrow-down"></i></span>
+      <div class="stat-body"><div class="stat-label">Income (credits)</div><div class="stat-value">{{ ie.income|inr }}</div></div></div>
+  </div>
+  <div class="col-md-4">
+    <div class="stat-card"><span class="icon-chip chip-red"><i data-lucide="arrow-up"></i></span>
+      <div class="stat-body"><div class="stat-label">Expenses (debits)</div><div class="stat-value">{{ ie.expenses|inr }}</div></div></div>
+  </div>
+  <div class="col-md-4">
+    <div class="stat-card"><span class="icon-chip {% if ie.net_cash_flow < 0 %}chip-soft-red{% else %}chip-soft-green{% endif %}"><i data-lucide="activity"></i></span>
+      <div class="stat-body"><div class="stat-label">Net cash flow</div><div class="stat-value {% if ie.net_cash_flow < 0 %}amt-out{% endif %}">{{ ie.net_cash_flow|inr }}</div></div></div>
+  </div>
 </div>
 
-<h2 class="h5">Budget vs actual · {{ period_label }}</h2>
-<div class="card card-soft p-3 mb-4">
+<div class="row g-3 mb-3">
+  <div class="col-xl-8">
+    <section class="z-card h-100 d-flex flex-column">
+      <div class="z-card-header">
+        <h2 class="section-title"><i data-lucide="bar-chart-3"></i> Monthly cash flow · {{ period_year }}</h2>
+        <div class="d-flex gap-3">
+          <span class="legend-dot" style="--dot: var(--z-green)">Income</span>
+          <span class="legend-dot" style="--dot: var(--z-red)">Expenses</span>
+          <span class="legend-dot" style="--dot: var(--z-navy)">Net</span>
+        </div>
+      </div>
+      <div class="z-card-body flex-grow-1 d-flex flex-column"><div class="chart-box flex-grow-1"><canvas id="monthlyChart" role="img" aria-label="Monthly income, expenses and net cash flow for {{ period_year }}"></canvas></div></div>
+    </section>
+  </div>
+  <div class="col-xl-4">
+    <section class="z-card h-100">
+      <div class="z-card-header"><h2 class="section-title"><i data-lucide="pie-chart"></i> Expenses by category</h2></div>
+      <div class="z-card-body">
+        {% if by_cat %}
+          <div class="chart-box sm"><canvas id="catChart" role="img" aria-label="Expenses by category for {{ period_label }}"></canvas></div>
+          <div class="mt-3">
+            {% for row in by_cat %}
+            <div class="kv-row small"><span class="d-inline-flex align-items-center gap-2"><span class="legend-dot cat-dot" data-index="{{ forloop.counter0 }}"></span>{{ row.category }}</span><strong class="tabular">{{ row.actual|inr }}</strong></div>
+            {% endfor %}
+          </div>
+        {% else %}
+          <div class="empty-state"><div class="es-icon"><i data-lucide="pie-chart"></i></div><p class="mb-0">No expenses in this period.</p></div>
+        {% endif %}
+      </div>
+    </section>
+  </div>
+</div>
+
+<section class="z-card mb-3">
+  <div class="z-card-header">
+    <h2 class="section-title"><i data-lucide="target"></i> Budget vs actual · {% for num, label in month_choices %}{% if num == period_month %}{{ label }}{% endif %}{% endfor %} {{ period_year }}</h2>
+    <a class="btn btn-sm btn-ghost" href="?export=csv&report=budget"><i data-lucide="download"></i> CSV</a>
+  </div>
   <div class="table-responsive">
-    <table class="table">
+    <table class="table table-flush align-middle">
       <thead>
-        <tr>
-          <th>Category</th><th class="text-end">Budget</th><th class="text-end">Actual</th>
-          <th class="text-end">Remaining</th><th class="text-end">Utilization %</th><th>Status</th>
-        </tr>
+        <tr><th>Category</th><th class="text-end">Budget</th><th class="text-end">Actual</th><th class="text-end">Remaining</th><th style="min-width: 160px;">Utilization</th><th>Status</th></tr>
       </thead>
       <tbody>
         {% for row in bva.rows %}
         <tr>
-          <td>{{ row.category }}</td>
+          <td class="fw-semibold">{{ row.category }}</td>
           <td class="text-end">{{ row.budget|inr }}</td>
           <td class="text-end">{{ row.actual|inr }}</td>
-          <td class="text-end">{{ row.remaining|inr }}</td>
-          <td class="text-end">{{ row.utilization }}%</td>
-          <td><span class="badge {{ row.status|status_badge }}">{{ row.status }}</span></td>
+          <td class="text-end {% if row.remaining < 0 %}amt-out{% endif %}">{{ row.remaining|inr }}</td>
+          <td>
+            <div class="d-flex align-items-center gap-2">
+              <div class="budget-bar flex-grow-1 {{ row.status|budget_bar }}"><span style="width: {{ row.utilization|bar_width }}%"></span></div>
+              <span class="small fw-semibold tabular" style="min-width: 4.5ch; text-align: right;">{{ row.utilization }}%</span>
+            </div>
+          </td>
+          <td><span class="{{ row.status|status_badge }}">{{ row.status }}</span></td>
         </tr>
         {% endfor %}
         {% for row in bva.unbudgeted %}
         <tr>
-          <td>{{ row.category }}</td>
-          <td class="text-end">—</td>
+          <td class="fw-semibold">{{ row.category }}</td>
+          <td class="text-end text-secondary">—</td>
           <td class="text-end">{{ row.actual|inr }}</td>
-          <td class="text-end">{{ row.remaining|inr }}</td>
-          <td class="text-end">—</td>
-          <td><span class="badge {{ row.status|status_badge }}">{{ row.status }}</span></td>
+          <td class="text-end amt-out">{{ row.remaining|inr }}</td>
+          <td class="text-secondary">—</td>
+          <td><span class="{{ row.status|status_badge }}">{{ row.status }}</span></td>
+        </tr>
+        {% endfor %}
+        {% if not bva.rows and not bva.unbudgeted %}
+        <tr><td colspan="6"><div class="empty-state py-3"><p class="mb-0">No budgets or expenses for this month.</p></div></td></tr>
+        {% endif %}
+      </tbody>
+    </table>
+  </div>
+</section>
+
+<section class="z-card">
+  <div class="z-card-header">
+    <h2 class="section-title"><i data-lucide="calendar-range"></i> Monthly summary · {{ period_year }}</h2>
+    <a class="btn btn-sm btn-ghost" href="?export=csv&report=monthly"><i data-lucide="download"></i> CSV</a>
+  </div>
+  <div class="table-responsive">
+    <table class="table table-flush align-middle">
+      <thead>
+        <tr>
+          <th>Month</th><th class="text-end">Income</th><th class="text-end">Expenses</th>
+          <th class="text-end">Net cash flow</th><th class="text-end">Total budget</th><th class="text-end">Remaining budget</th>
+        </tr>
+      </thead>
+      <tbody>
+        {% for row in summaries %}
+        <tr {% if row.month == period_month %}class="table-active"{% endif %}>
+          <td class="fw-semibold">{{ row.month_name }}</td>
+          <td class="text-end">{{ row.income|inr }}</td>
+          <td class="text-end">{{ row.expenses|inr }}</td>
+          <td class="text-end {% if row.net_cash_flow < 0 %}amt-out{% elif row.net_cash_flow > 0 %}amt-in{% endif %}">{{ row.net_cash_flow|inr }}</td>
+          <td class="text-end">{{ row.total_budget|inr }}</td>
+          <td class="text-end {% if row.remaining_budget < 0 %}amt-out{% endif %}">{{ row.remaining_budget|inr }}</td>
         </tr>
         {% endfor %}
       </tbody>
     </table>
   </div>
-</div>
+</section>
+{{ summaries|json_script:"summary-data" }}
+{{ by_cat|json_script:"category-data" }}
+{% endblock %}
 
-<h2 class="h5">Income and expense</h2>
-<div class="row g-3 mb-4">
-  <div class="col-md-4"><div class="card summary-card p-3"><div class="label">Income (credits)</div><div class="value">{{ ie.income|inr }}</div></div></div>
-  <div class="col-md-4"><div class="card summary-card p-3"><div class="label">Expenses (debits)</div><div class="value">{{ ie.expenses|inr }}</div></div></div>
-  <div class="col-md-4"><div class="card summary-card p-3"><div class="label">Net cash flow</div><div class="value">{{ ie.net_cash_flow|inr }}</div></div></div>
-</div>
-
-<h2 class="h5">Expense by category</h2>
-<div class="card card-soft p-3 mb-4">
-  <table class="table mb-0">
-    <thead><tr><th>Category</th><th class="text-end">Actual expenses</th></tr></thead>
-    <tbody>
-      {% for row in by_cat %}
-      <tr><td>{{ row.category }}</td><td class="text-end">{{ row.actual|inr }}</td></tr>
-      {% empty %}
-      <tr><td colspan="2" class="text-secondary">No expenses in this period.</td></tr>
-      {% endfor %}
-    </tbody>
-  </table>
-</div>
-
-<h2 class="h5">Monthly summary · {{ period_year }}</h2>
-<div class="card card-soft p-3">
-  <table class="table mb-0">
-    <thead>
-      <tr>
-        <th>Month</th><th class="text-end">Income</th><th class="text-end">Expenses</th>
-        <th class="text-end">Net cash flow</th><th class="text-end">Total budget</th><th class="text-end">Remaining budget</th>
-      </tr>
-    </thead>
-    <tbody>
-      {% for row in summaries %}
-      <tr>
-        <td>{{ row.month_name }}</td>
-        <td class="text-end">{{ row.income|inr }}</td>
-        <td class="text-end">{{ row.expenses|inr }}</td>
-        <td class="text-end">{{ row.net_cash_flow|inr }}</td>
-        <td class="text-end">{{ row.total_budget|inr }}</td>
-        <td class="text-end">{{ row.remaining_budget|inr }}</td>
-      </tr>
-      {% endfor %}
-    </tbody>
-  </table>
-</div>
+{% block extra_js %}
+<script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.1/dist/chart.umd.min.js"></script>
+{% include "includes/chart_helpers.html" %}
+<script>
+  (function () {
+    if (!window.Chart) return;
+    var summaries = JSON.parse(document.getElementById("summary-data").textContent);
+    var num = function (v) { return parseFloat(v) || 0; };
+    var monthly = document.getElementById("monthlyChart");
+    if (monthly) {
+      new Chart(monthly, {
+        data: {
+          labels: summaries.map(function (r) { return r.month_name.slice(0, 3); }),
+          datasets: [
+            { type: "bar", label: "Income", data: summaries.map(function (r) { return num(r.income); }), backgroundColor: "#16A36A", borderRadius: 6, maxBarThickness: 22 },
+            { type: "bar", label: "Expenses", data: summaries.map(function (r) { return num(r.expenses); }), backgroundColor: "#E5484D", borderRadius: 6, maxBarThickness: 22 },
+            { type: "line", label: "Net", data: summaries.map(function (r) { return num(r.net_cash_flow); }), borderColor: "#142B4B", backgroundColor: "#142B4B", tension: 0.35, pointRadius: 3, borderWidth: 2 }
+          ]
+        },
+        options: ZuuviCharts.lineOptions({ scales: { x: { grid: { display: false } }, y: { ticks: { callback: ZuuviCharts.compact, maxTicksLimit: 6 }, grid: { color: "#EEF2F7" }, border: { display: false } } } })
+      });
+    }
+    var catEl = document.getElementById("catChart");
+    if (catEl) {
+      var cats = JSON.parse(document.getElementById("category-data").textContent);
+      var palette = ["#246BCE", "#16A36A", "#E9A23B", "#E5484D", "#6D4FD8", "#1C3C63", "#0EA5B7", "#D9468F", "#8A9AB0", "#7CB342", "#F07C3E", "#4C6EF5"];
+      new Chart(catEl, {
+        type: "doughnut",
+        data: { labels: cats.map(function (c) { return c.category; }), datasets: [{ data: cats.map(function (c) { return num(c.actual); }), backgroundColor: cats.map(function (_, i) { return palette[i % palette.length]; }), borderColor: "#fff", borderWidth: 2 }] },
+        options: { responsive: true, maintainAspectRatio: false, cutout: "68%", plugins: { legend: { display: false }, tooltip: { backgroundColor: "#142B4B", padding: 10, cornerRadius: 8, callbacks: { label: function (c) { return " " + c.label + ": " + ZuuviCharts.inr(c.parsed); } } } } }
+      });
+      document.querySelectorAll(".cat-dot").forEach(function (el) { el.style.setProperty("--dot", palette[+el.dataset.index % palette.length]); });
+    }
+  })();
+</script>
 {% endblock %}

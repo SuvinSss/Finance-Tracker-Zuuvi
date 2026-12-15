@@ -1,0 +1,42 @@
+{% load money_tags %}
+{% comment %}
+  One dashboard comparison row. Needs `row` (from services.budget_comparison) and `selected` (resolved range).
+  The budget keeps its own period and amount; nothing is converted.
+{% endcomment %}
+<div class="compare-row {% if row.status == 'Over budget' %}is-over{% endif %}">
+  <div class="cr-cat">
+    <span class="icon-chip sm {% if row.budget %}chip-soft-navy{% else %}chip-soft-amber{% endif %}"><i data-lucide="{{ row.category|category_icon }}"></i></span>
+    <div class="min-w-0">
+      <div class="cr-name">{{ row.category }}</div>
+      <div class="cr-budget">
+        {% if row.budget %}
+          {{ row.budget_amount|inr_whole }} · {{ row.budget_period_display }} ({{ row.budget_period_label }})
+        {% else %}
+          Budget not set
+        {% endif %}
+      </div>
+    </div>
+  </div>
+  <div class="cr-bar">
+    <div class="cr-figs">
+      <span><strong>{{ row.actual|inr_whole }}</strong> spent</span>
+      {% if row.cross_period %}
+        <span class="cr-note">{% if selected.kind == "week" %}This week's spend{% elif selected.kind == "month" %}This month's spend{% elif selected.kind == "year" %}This year's spend{% else %}Selected dates' spend{% endif %} vs {{ row.budget_period_display|lower }} budget</span>
+      {% endif %}
+    </div>
+    <div class="budget-bar {{ row.status|compare_bar }}" {% if row.pct is not None %}role="progressbar" aria-valuenow="{{ row.pct|pct0 }}" aria-valuemin="0" aria-valuemax="100" aria-label="{{ row.category }}: {{ row.pct|pct0 }}% of budget"{% endif %}>
+      <span style="width: {% if row.pct is not None %}{{ row.pct|bar_width }}{% else %}0{% endif %}%"></span>
+    </div>
+  </div>
+  <div class="cr-pct">{% if row.pct is not None %}{{ row.pct|pct0 }}%{% else %}—{% endif %}</div>
+  <div class="cr-diff">
+    {% if row.difference is None %}
+      <span class="text-secondary">—</span>
+    {% elif row.difference < 0 %}
+      <span class="amt-out">Over by {{ row.difference|absval|inr_whole }}</span>
+    {% else %}
+      <span class="text-secondary">{{ row.difference|inr_whole }} below</span>
+    {% endif %}
+  </div>
+  <div class="cr-status"><span class="{{ row.status|compare_badge }}">{{ row.status }}</span></div>
+</div>

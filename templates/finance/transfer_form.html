@@ -5,19 +5,15 @@
 {% block period %}{% endblock %}
 
 {% block content %}
-<div class="card card-soft p-4" style="max-width: 760px;">
-  <form method="post" novalidate>
-    {% csrf_token %}
-    {{ form.non_field_errors }}
-    {% for field in form %}
-      <div class="mb-3">
-        <label class="form-label" for="{{ field.id_for_label }}">{{ field.label }}</label>
-        {{ field }}
-        {% if field.errors %}<div class="text-danger small">{{ field.errors }}</div>{% endif %}
-      </div>
-    {% endfor %}
-    <button class="btn btn-primary" type="submit">Save transfer</button>
+<form class="z-card form-card" method="post" novalidate>
+  {% csrf_token %}
+  <div class="z-card-body">
+    <div class="note-callout mb-3"><i data-lucide="info"></i><span>A transfer records a debit on the source account and a credit on the destination. It is excluded from income, expenses and budgets.</span></div>
+    {% include "includes/form_fields.html" with form=form cols="2" %}
+  </div>
+  <div class="form-actions mt-3">
     <a class="btn btn-outline-secondary" href="{% url 'finance:transaction_list' %}">Cancel</a>
-  </form>
-</div>
+    <button class="btn btn-navy px-4" type="submit"><i data-lucide="arrow-left-right"></i> Save transfer</button>
+  </div>
+</form>
 {% endblock %}
