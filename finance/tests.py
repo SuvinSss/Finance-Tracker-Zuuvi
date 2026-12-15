@@ -19,6 +19,7 @@ from .models import (
     PersonalDebt,
     PersonalDebtPayment,
     PersonalTransaction,
+    Reminder,
     Transaction,
 )
 from .services import (
@@ -55,6 +56,7 @@ from .services import (
     personal_by_category,
     personal_totals,
     record_emi_payment,
+    upcoming_reminders,
 )
 
 
@@ -1589,3 +1591,218 @@ class BudgetRoundingTests(FinanceBaseTestCase):
         alerts = self.client.get(reverse("finance:transaction_list"), params).context["alerts"]
         self.assertEqual(alerts.count, 1)
         self.assertEqual(alerts.items[0]["title"], "Fuel: Near Limit")
+
+
+class ReminderTests(FinanceBaseTestCase):
+    """Upcoming due dates: shown 3 days ahead, kept while overdue, split by business / personal."""
+
+    def setUp(self):
+        super().setUp()
+        self.login()
+
+    def titles(self, scope, today):
+        return [row["title"] for row in upcoming_reminders(scope, today)]
+
+    # --- custom reminders -------------------------------------------------------
+
+    def test_window_starts_three_days_before_and_keeps_overdue(self):
+        Reminder.objects.create(title="GST filing", scope=Reminder.BUSINESS, due_date=date(2026, 11, 20))
+        self.assertEqual(self.titles(Reminder.BUSINESS, date(2026, 11, 16)), [])  # 4 days ahead
+        rows = upcoming_reminders(Reminder.BUSINESS, date(2026, 11, 17))  # 3 days ahead
+        self.assertEqual([(r["title"], r["state"], r["days_left"]) for r in rows], [("GST filing", "soon", 3)])
+        self.assertEqual(upcoming_reminders(Reminder.BUSINESS, date(2026, 11, 20))[0]["state"], "today")
+        late = upcoming_reminders(Reminder.BUSINESS, date(2026, 11, 25))[0]
+        self.assertEqual((late["state"], late["days_overdue"]), ("overdue", 5))
+
+    def test_scopes_are_kept_apart(self):
+        Reminder.objects.create(title="Office rent", scope=Reminder.BUSINESS, due_date=date(2026, 11, 20))
+        Reminder.objects.create(title="School fees", scope=Reminder.PERSONAL, due_date=date(2026, 11, 20))
+        self.assertEqual(self.titles(Reminder.BUSINESS, date(2026, 11, 19)), ["Office rent"])
+        self.assertEqual(self.titles(Reminder.PERSONAL, date(2026, 11, 19)), ["School fees"])
+
+    def test_done_reminders_are_hidden(self):
+        Reminder.objects.create(
+            title="Insurance", scope=Reminder.PERSONAL, due_date=date(2026, 11, 20), is_done=True
+        )
+        self.assertEqual(self.titles(Reminder.PERSONAL, date(2026, 11, 20)), [])
+
+    def test_mark_done_one_time_closes(self):
+        reminder = Reminder.objects.create(title="Audit", due_date=date(2026, 11, 20))
+        reminder.mark_done()
+        reminder.refresh_from_db()
+        self.assertTrue(reminder.is_done)
+        self.assertEqual(reminder.due_date, date(2026, 11, 20))
+
+    def test_mark_done_monthly_keeps_month_end(self):
+        reminder = Reminder.objects.create(
+            title="Rent", due_date=date(2027, 1, 31), repeat=Reminder.REPEAT_MONTHLY
+        )
+        reminder.mark_done()
+        reminder.refresh_from_db()
+        self.assertFalse(reminder.is_done)
+        self.assertEqual(reminder.due_date, date(2027, 2, 28))
+        reminder.mark_done()
+        reminder.refresh_from_db()
+        self.assertEqual(reminder.due_date, date(2027, 3, 31))  # back to the 31st, no drift
+
+    def test_mark_done_yearly(self):
+        reminder = Reminder.objects.create(
+            title="Renewal", due_date=date(2026, 12, 1), repeat=Reminder.REPEAT_YEARLY
+        )
+        reminder.mark_done()
+        reminder.refresh_from_db()
+        self.assertEqual(reminder.due_date, date(2027, 12, 1))
+
+    def test_amount_must_be_positive(self):
+        with self.assertRaises(ValidationError):
+            Reminder(title="Bad", due_date=date(2026, 11, 20), amount=Decimal("0")).full_clean()
+
+    # --- loan EMIs (business) ----------------------------------------------------
+
+    def test_emi_appears_three_days_ahead_until_paid(self):
+        loan = Loan.objects.create(
+            name="Van loan",
+            lender="SBI",
+            loan_amount=Decimal("100000"),
+            emi_amount=Decimal("5000"),
+            emi_day=5,
+            first_emi_month=date(2026, 11, 1),
+            tenure_months=12,
+            repayment_account=self.sbi,
+        )
+        self.assertEqual(upcoming_reminders(Reminder.BUSINESS, date(2026, 11, 1)), [])
+        rows = upcoming_reminders(Reminder.BUSINESS, date(2026, 11, 2))
+        self.assertEqual(
+            [(r["kind"], r["amount"], r["emi_month"]) for r in rows],
+            [("emi", Decimal("5000.00"), date(2026, 11, 1))],
+        )
+        # Unpaid November is now overdue and December shows early, across the month boundary.
+        self.assertEqual(len(upcoming_reminders(Reminder.BUSINESS, date(2026, 12, 2))), 2)
+        record_emi_payment(
+            loan=loan, emi_month=date(2026, 11, 1), date=date(2026, 11, 5), amount=Decimal("5000"), account=self.sbi
+        )
+        rows = upcoming_reminders(Reminder.BUSINESS, date(2026, 12, 2))
+        self.assertEqual([r["emi_month"] for r in rows], [date(2026, 12, 1)])
+        self.assertEqual(upcoming_reminders(Reminder.PERSONAL, date(2026, 12, 2)), [])
+
+    # --- credit cards and lent / borrowed (personal) -----------------------------
+
+    def test_card_bill_shows_when_amount_due(self):
+        category, _ = PersonalCategory.objects.get_or_create(name="Shopping", category_type=Category.EXPENSE)
+        card = CreditCard.objects.create(
+            name="Millennia",
+            credit_limit=Decimal("50000"),
+            bill_day=15,
+            due_day=5,
+            opening_balance=Decimal("0"),
+            opening_balance_date=date(2026, 9, 1),
+        )
+        PersonalTransaction.objects.create(
+            date=date(2026, 11, 10),
+            entry_type=Transaction.DEBIT,
+            amount=Decimal("3000"),
+            category=category,
+            payment_mode=PersonalTransaction.CARD,
+            credit_card=card,
+            description="Shoes",
+        )
+        self.assertEqual(upcoming_reminders(Reminder.PERSONAL, date(2026, 12, 1)), [])  # due 5 Dec: 4 days
+        rows = upcoming_reminders(Reminder.PERSONAL, date(2026, 12, 2))
+        self.assertEqual(
+            [(r["kind"], r["amount"], r["due_date"]) for r in rows],
+            [("card", Decimal("3000.00"), date(2026, 12, 5))],
+        )
+        self.assertEqual(upcoming_reminders(Reminder.BUSINESS, date(2026, 12, 2)), [])
+        CreditCardEntry.objects.create(
+            card=card, kind=CreditCardEntry.PAYMENT, date=date(2026, 12, 2), amount=Decimal("3000")
+        )
+        self.assertEqual(upcoming_reminders(Reminder.PERSONAL, date(2026, 12, 2)), [])
+
+    def test_debt_installment_partly_paid_shows_balance(self):
+        debt = PersonalDebt.objects.create(
+            direction=PersonalDebt.BORROWED,
+            counterparty="Anil",
+            amount=Decimal("3000"),
+            start_date=date(2026, 10, 1),
+            has_emi_plan=True,
+            installment_amount=Decimal("1000"),
+            installment_day=10,
+            first_installment_month=date(2026, 11, 1),
+            tenure_months=3,
+        )
+        PersonalDebtPayment.objects.create(debt=debt, date=date(2026, 11, 1), amount=Decimal("400"))
+        self.assertEqual(upcoming_reminders(Reminder.PERSONAL, date(2026, 11, 6)), [])
+        rows = upcoming_reminders(Reminder.PERSONAL, date(2026, 11, 7))
+        self.assertEqual([(r["title"], r["amount"]) for r in rows], [("To pay Anil", Decimal("600.00"))])
+
+    def test_one_time_lent_due_date_until_settled(self):
+        debt = PersonalDebt.objects.create(
+            direction=PersonalDebt.LENT,
+            counterparty="Ravi",
+            amount=Decimal("2000"),
+            start_date=date(2026, 10, 1),
+            due_date=date(2026, 11, 10),
+        )
+        rows = upcoming_reminders(Reminder.PERSONAL, date(2026, 11, 15))
+        self.assertEqual([(r["title"], r["state"]) for r in rows], [("To receive from Ravi", "overdue")])
+        PersonalDebtPayment.objects.create(debt=debt, date=date(2026, 11, 15), amount=Decimal("2000"))
+        self.assertEqual(upcoming_reminders(Reminder.PERSONAL, date(2026, 11, 15)), [])
+
+    # --- views ---------------------------------------------------------------------
+
+    def test_dashboards_show_their_own_reminders(self):
+        Reminder.objects.create(title="GST filing", scope=Reminder.BUSINESS, due_date=date(2026, 11, 21))
+        Reminder.objects.create(title="School fees", scope=Reminder.PERSONAL, due_date=date(2026, 11, 22))
+        with mock.patch("django.utils.timezone.localdate", return_value=date(2026, 11, 20)):
+            business = self.client.get(reverse("finance:dashboard"))
+            personal = self.client.get(reverse("finance:personal_dashboard"))
+        self.assertContains(business, "Upcoming due dates")
+        self.assertContains(business, "GST filing")
+        self.assertNotContains(business, "School fees")
+        self.assertContains(personal, "Upcoming due dates")
+        self.assertContains(personal, "School fees")
+        self.assertNotContains(personal, "GST filing")
+
+    def test_empty_card_message(self):
+        response = self.client.get(reverse("finance:dashboard"))
+        self.assertContains(response, "Nothing due in the next 3 days")
+
+    def test_create_edit_done_reopen_delete_flow(self):
+        response = self.client.post(
+            reverse("finance:reminder_create"),
+            {"title": "Insurance", "scope": "personal", "due_date": "2026-12-01", "amount": "1500",
+             "repeat": "yearly", "notes": ""},
+        )
+        self.assertRedirects(response, f"{reverse('finance:reminder_list')}?scope=personal")
+        reminder = Reminder.objects.get(title="Insurance")
+        self.assertEqual(reminder.anchor_day, 1)
+
+        self.client.post(
+            reverse("finance:reminder_edit", args=[reminder.pk]),
+            {"title": "Car insurance", "scope": "personal", "due_date": "2026-12-03", "amount": "",
+             "repeat": "none", "notes": ""},
+        )
+        reminder.refresh_from_db()
+        self.assertEqual((reminder.title, reminder.amount, reminder.due_date), ("Car insurance", None, date(2026, 12, 3)))
+
+        self.assertEqual(self.client.get(reverse("finance:reminder_done", args=[reminder.pk])).status_code, 405)
+        response = self.client.post(
+            reverse("finance:reminder_done", args=[reminder.pk]), {"next": reverse("finance:personal_dashboard")}
+        )
+        self.assertRedirects(response, reverse("finance:personal_dashboard"))
+        reminder.refresh_from_db()
+        self.assertTrue(reminder.is_done)
+
+        self.assertContains(self.client.get(reverse("finance:reminder_list"), {"scope": "personal"}), "Car insurance")
+        self.client.post(reverse("finance:reminder_reopen", args=[reminder.pk]))
+        reminder.refresh_from_db()
+        self.assertFalse(reminder.is_done)
+
+        self.client.post(reverse("finance:reminder_delete", args=[reminder.pk]))
+        self.assertFalse(Reminder.objects.exists())
+
+    def test_reminder_pages_need_login(self):
+        self.client.logout()
+        response = self.client.get(reverse("finance:reminder_list"))
+        self.assertEqual(response.status_code, 302)
+        self.assertIn(reverse("login"), response["Location"])

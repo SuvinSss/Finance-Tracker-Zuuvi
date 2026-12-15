@@ -26,6 +26,7 @@ from .forms import (
     PersonalDebtForm,
     PersonalDebtPaymentForm,
     PersonalTransactionForm,
+    ReminderForm,
     SettingsForm,
     StyledAuthenticationForm,
     TransactionForm,
@@ -43,6 +44,7 @@ from .models import (
     PersonalDebt,
     PersonalDebtPayment,
     PersonalTransaction,
+    Reminder,
     Transaction,
 )
 from .money import ZERO, as_money
@@ -82,8 +84,10 @@ from .services import (
     personal_totals,
     record_emi_payment,
     total_account_balance,
+    REMINDER_LEAD_DAYS,
     transfer_legs,
     update_transfer,
+    upcoming_reminders,
 )
 
 
@@ -184,6 +188,9 @@ def dashboard(request):
             "reference_month_label": f"{month_name(reference.month)} {reference.year}",
             "ref_bva": ref_bva,
             "emi": emi_reminders(reference.year, reference.month),
+            "reminders": upcoming_reminders(Reminder.BUSINESS, today),
+            "reminder_scope": Reminder.BUSINESS,
+            "reminder_lead_days": REMINDER_LEAD_DAYS,
             "greeting": _greeting(timezone.localtime()),
         },
     )
@@ -771,6 +778,9 @@ def personal_dashboard(request):
             "recent": PersonalTransaction.objects.select_related("category", "credit_card")[:10],
             "debts": debt_summary(),
             "cards": card_summary(),
+            "reminders": upcoming_reminders(Reminder.PERSONAL),
+            "reminder_scope": Reminder.PERSONAL,
+            "reminder_lead_days": REMINDER_LEAD_DAYS,
             "chart": {
                 "cat_labels": [row["category"] for row in by_cat],
                 "cat_values": [str(row["total"]) for row in by_cat],
@@ -1259,3 +1269,91 @@ def personal_card_entry_delete(request, pk):
     entry.delete()
     messages.success(request, "Card entry removed. The outstanding balance has been updated.")
     return redirect("finance:personal_card_detail", pk=card_pk)
+
+
+# --- Reminders (custom due dates shown on the business or personal dashboard) --
+
+
+def _reminder_scope(value):
+    return value if value in {Reminder.BUSINESS, Reminder.PERSONAL} else Reminder.BUSINESS
+
+
+def _reminder_list_url(scope):
+    return f"{reverse('finance:reminder_list')}?scope={_reminder_scope(scope)}"
+
+
+@login_required
+def reminder_list(request):
+    scope = _reminder_scope(request.GET.get("scope"))
+    reminders = Reminder.objects.filter(scope=scope)
+    return render(
+        request,
+        "finance/reminder_list.html",
+        {
+            "scope": scope,
+            "scope_label": dict(Reminder.SCOPE_CHOICES)[scope],
+            "open_reminders": [r for r in reminders if not r.is_done],
+            "done_reminders": [r for r in reminders if r.is_done],
+            "upcoming": upcoming_reminders(scope),
+            "reminder_scope": scope,
+            "reminder_lead_days": REMINDER_LEAD_DAYS,
+            "today": timezone.localdate(),
+        },
+    )
+
+
+@login_required
+def reminder_create(request):
+    scope = _reminder_scope(request.GET.get("scope"))
+    form = ReminderForm(request.POST or None, initial={"scope": scope, "due_date": timezone.localdate()})
+    if request.method == "POST" and form.is_valid():
+        reminder = form.save()
+        messages.success(request, "Reminder added.")
+        return redirect(_reminder_list_url(reminder.scope))
+    return render(request, "finance/reminder_form.html", {"form": form, "title": "Add reminder", "scope": scope, "reminder_lead_days": REMINDER_LEAD_DAYS})
+
+
+@login_required
+def reminder_edit(request, pk):
+    reminder = get_object_or_404(Reminder, pk=pk)
+    form = ReminderForm(request.POST or None, instance=reminder)
+    if request.method == "POST" and form.is_valid():
+        reminder = form.save()
+        messages.success(request, "Reminder updated.")
+        return redirect(_reminder_list_url(reminder.scope))
+    return render(
+        request, "finance/reminder_form.html", {"form": form, "title": "Edit reminder", "scope": reminder.scope, "reminder_lead_days": REMINDER_LEAD_DAYS}
+    )
+
+
+@login_required
+@require_POST
+def reminder_done(request, pk):
+    reminder = get_object_or_404(Reminder, pk=pk, is_done=False)
+    reminder.mark_done()
+    if reminder.is_done:
+        messages.success(request, f"“{reminder.title}” marked as done.")
+    else:
+        messages.success(request, f"“{reminder.title}” done. Next due {reminder.due_date:%d %b %Y}.")
+    return redirect(_safe_next(request, _reminder_list_url(reminder.scope)))
+
+
+@login_required
+@require_POST
+def reminder_reopen(request, pk):
+    reminder = get_object_or_404(Reminder, pk=pk, is_done=True)
+    reminder.is_done = False
+    reminder.save(update_fields=["is_done", "updated_at"])
+    messages.success(request, f"“{reminder.title}” reopened.")
+    return redirect(_reminder_list_url(reminder.scope))
+
+
+@login_required
+def reminder_delete(request, pk):
+    reminder = get_object_or_404(Reminder, pk=pk)
+    if request.method == "POST":
+        scope = reminder.scope
+        reminder.delete()
+        messages.success(request, "Reminder deleted.")
+        return redirect(_reminder_list_url(scope))
+    return render(request, "finance/confirm_delete.html", {"object": reminder, "object_type": "reminder"})

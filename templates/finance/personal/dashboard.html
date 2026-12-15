@@ -11,33 +11,51 @@
   <a class="btn btn-outline-primary" href="{% url 'finance:personal_transaction_list' %}">View all entries</a>
 </div>
 
-<div class="row g-3 mb-4">
-  <div class="col-md-6 col-xl-3">
-    <div class="card summary-card tile-income p-3 h-100">
-      <div class="label">Income this month</div>
-      <div class="value accent-income">{{ totals.income|inr }}</div>
+<div class="row g-3 mb-3">
+  <div class="col-sm-6 col-xl-3">
+    <div class="stat-card">
+      <span class="icon-chip chip-green"><i data-lucide="arrow-down"></i></span>
+      <div class="stat-body">
+        <div class="stat-label">Income this month</div>
+        <div class="stat-value amt-in">{{ totals.income|inr }}</div>
+        <div class="stat-foot">{{ month_label }}</div>
+      </div>
     </div>
   </div>
-  <div class="col-md-6 col-xl-3">
-    <div class="card summary-card tile-expense p-3 h-100">
-      <div class="label">Expenses this month</div>
-      <div class="value accent-expense">{{ totals.expenses|inr }}</div>
+  <div class="col-sm-6 col-xl-3">
+    <div class="stat-card">
+      <span class="icon-chip chip-red"><i data-lucide="arrow-up"></i></span>
+      <div class="stat-body">
+        <div class="stat-label">Expenses this month</div>
+        <div class="stat-value amt-out">{{ totals.expenses|inr }}</div>
+        <div class="stat-foot">{{ month_label }}</div>
+      </div>
     </div>
   </div>
-  <div class="col-md-6 col-xl-3">
-    <div class="card summary-card tile-cashflow{% if totals.net < 0 %} tile-negative{% endif %} p-3 h-100">
-      <div class="label">Net savings this month</div>
-      <div class="value {% if totals.net < 0 %}accent-warn{% endif %}">{{ totals.net|inr }}</div>
+  <div class="col-sm-6 col-xl-3">
+    <div class="stat-card">
+      <span class="icon-chip {% if totals.net < 0 %}chip-soft-red{% else %}chip-soft-green{% endif %}"><i data-lucide="piggy-bank"></i></span>
+      <div class="stat-body">
+        <div class="stat-label">Net savings this month</div>
+        <div class="stat-value {% if totals.net < 0 %}amt-out{% endif %}">{{ totals.net|inr }}</div>
+        <div class="stat-foot">Income − expenses</div>
+      </div>
     </div>
   </div>
-  <div class="col-md-6 col-xl-3">
-    <div class="card summary-card tile-balance p-3 h-100">
-      <div class="label">Expenses in {{ year }}</div>
-      <div class="value">{{ year_totals.expenses|inr }}</div>
-      <div class="small text-secondary">Income {{ year_totals.income|inr }} · Net {{ year_totals.net|inr }}</div>
+  <div class="col-sm-6 col-xl-3">
+    <div class="stat-card">
+      <span class="icon-chip chip-blue"><i data-lucide="calendar"></i></span>
+      <div class="stat-body">
+        <div class="stat-label">Expenses in {{ year }}</div>
+        <div class="stat-value">{{ year_totals.expenses|inr }}</div>
+        <div class="stat-foot">Income {{ year_totals.income|inr }} · Net {{ year_totals.net|inr }}</div>
+      </div>
     </div>
   </div>
 </div>
+
+{# ---------- Upcoming due dates: card bills, lent/borrowed dues and personal reminders ---------- #}
+{% include "includes/reminders_card.html" %}
 
 <div class="row g-3 mb-3">
   <div class="col-xl-7">

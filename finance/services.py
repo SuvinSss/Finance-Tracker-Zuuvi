@@ -16,6 +16,7 @@ from .models import (
     Loan,
     PersonalDebt,
     PersonalTransaction,
+    Reminder,
     Transaction,
 )
 from .money import ZERO, as_money
@@ -1001,3 +1002,126 @@ def card_statements(card: CreditCard, today: date | None = None, count: int = 6)
 def year_choices():
     current = timezone.localdate().year
     return list(range(current - 5, current + 3))
+
+
+# --- Upcoming due dates (dashboard reminders) -----------------------------------
+
+REMINDER_LEAD_DAYS = 3
+REMINDER_OVERDUE = "overdue"
+REMINDER_TODAY = "today"
+REMINDER_SOON = "soon"
+
+
+def _reminder_row(kind: str, title: str, subtitle: str, due: date, amount, today: date, **extra) -> dict:
+    days_left = (due - today).days
+    if days_left < 0:
+        state = REMINDER_OVERDUE
+    elif days_left == 0:
+        state = REMINDER_TODAY
+    else:
+        state = REMINDER_SOON
+    return {
+        "kind": kind,
+        "title": title,
+        "subtitle": subtitle,
+        "due_date": due,
+        "days_left": days_left,
+        "days_overdue": -days_left if days_left < 0 else 0,
+        "amount": as_money(amount) if amount is not None else None,
+        "state": state,
+        **extra,
+    }
+
+
+def upcoming_reminders(scope: str, today: date | None = None, lead_days: int = REMINDER_LEAD_DAYS) -> list[dict]:
+    """
+    Unpaid items due within `lead_days` days from today, plus anything already overdue (oldest first).
+
+    Business: loan EMIs and business reminders. Personal: credit card bills, money lent/borrowed
+    dues and personal reminders. Read-only: it only reuses the existing status helpers.
+    """
+    today = today or timezone.localdate()
+    horizon = today + timedelta(days=lead_days)
+    rows = []
+
+    if scope == Reminder.BUSINESS:
+        for loan in Loan.objects.filter(is_active=True).prefetch_related("emi_payments"):
+            for row in loan_status(loan, today)["schedule"]:
+                if row["state"] != EMI_PAID and row["due_date"] <= horizon:
+                    rows.append(
+                        _reminder_row(
+                            "emi",
+                            f"{loan.name} EMI",
+                            f"{row['emi_month']:%b %Y} instalment · {loan.lender}",
+                            row["due_date"],
+                            loan.emi_amount,
+                            today,
+                            loan=loan,
+                            emi_month=row["emi_month"],
+                        )
+                    )
+    elif scope == Reminder.PERSONAL:
+        threshold = CompanySettings.get_solo().budget_warning_threshold
+        for card in CreditCard.objects.filter(is_active=True):
+            status = card_status(card, today, threshold)
+            if status["amount_due"] > 0 and status["due_date"] and status["due_date"] <= horizon:
+                rows.append(
+                    _reminder_row(
+                        "card",
+                        f"{card} bill",
+                        "Credit card bill",
+                        status["due_date"],
+                        status["amount_due"],
+                        today,
+                        card=card,
+                    )
+                )
+        for debt in PersonalDebt.objects.prefetch_related("payments"):
+            status = debt_status(debt, today)
+            if status["settled"]:
+                continue
+            title = f"To receive from {debt.counterparty}" if debt.is_lent else f"To pay {debt.counterparty}"
+            if debt.has_emi_plan:
+                for row in status["schedule"]:
+                    if row["balance"] > 0 and row["due_date"] <= horizon:
+                        rows.append(
+                            _reminder_row(
+                                "debt",
+                                title,
+                                f"Instalment {row['number']} of {debt.tenure_months}",
+                                row["due_date"],
+                                row["balance"],
+                                today,
+                                debt=debt,
+                            )
+                        )
+            elif debt.due_date and debt.due_date <= horizon:
+                rows.append(
+                    _reminder_row(
+                        "debt",
+                        title,
+                        "Money lent" if debt.is_lent else "Money borrowed",
+                        debt.due_date,
+                        status["outstanding"],
+                        today,
+                        debt=debt,
+                    )
+                )
+    else:
+        return []
+
+    for reminder in Reminder.objects.filter(scope=scope, is_done=False, due_date__lte=horizon):
+        rows.append(
+            _reminder_row(
+                "custom",
+                reminder.title,
+                reminder.get_repeat_display() if reminder.is_recurring else "Reminder",
+                reminder.due_date,
+                reminder.amount,
+                today,
+                reminder=reminder,
+            )
+        )
+
+    rows.sort(key=lambda r: (r["due_date"], r["title"]))
+    return rows

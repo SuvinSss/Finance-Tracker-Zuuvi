@@ -8,10 +8,46 @@
 
 {% block content %}
 <div class="row g-3 mb-3">
-  <div class="col-md-3"><div class="card summary-card p-3 h-100"><div class="label">Amount {% if debt.is_lent %}given{% else %}taken{% endif %}</div><div class="value">{{ debt.amount|inr }}</div>{% if status.total_due != debt.amount %}<div class="small text-secondary">Total due {{ status.total_due|inr }}</div>{% endif %}</div></div>
-  <div class="col-md-3"><div class="card summary-card p-3 h-100"><div class="label">{% if debt.is_lent %}Received back{% else %}Paid back{% endif %}</div><div class="value accent-income">{{ status.total_paid|inr }}</div>{% if debt.has_emi_plan %}<div class="small text-secondary">{{ status.paid_installments }} of {{ debt.tenure_months }} installments</div>{% endif %}</div></div>
-  <div class="col-md-3"><div class="card summary-card p-3 h-100"><div class="label">Outstanding</div><div class="value">{{ status.outstanding|inr }}</div><div class="small text-secondary">{% if debt.is_lent %}They owe you{% else %}You owe{% endif %}</div></div></div>
-  <div class="col-md-3"><div class="card summary-card p-3 h-100"><div class="label">Status</div><div class="value"><span class="badge {{ status.state|emi_badge }}">{{ status.state }}</span></div>{% if status.next_due_date %}<div class="small text-secondary">Next: {{ status.next_amount|inr }} on {{ status.next_due_date }}</div>{% endif %}</div></div>
+  <div class="col-sm-6 col-xl-3">
+    <div class="stat-card">
+      <span class="icon-chip chip-blue"><i data-lucide="{% if debt.is_lent %}arrow-up-right{% else %}arrow-down-left{% endif %}"></i></span>
+      <div class="stat-body">
+        <div class="stat-label">Amount {% if debt.is_lent %}given{% else %}taken{% endif %}</div>
+        <div class="stat-value">{{ debt.amount|inr }}</div>
+        <div class="stat-foot">{% if status.total_due != debt.amount %}Total due {{ status.total_due|inr }}{% else %}On {{ debt.start_date }}{% endif %}</div>
+      </div>
+    </div>
+  </div>
+  <div class="col-sm-6 col-xl-3">
+    <div class="stat-card">
+      <span class="icon-chip chip-green"><i data-lucide="hand-coins"></i></span>
+      <div class="stat-body">
+        <div class="stat-label">{% if debt.is_lent %}Received back{% else %}Paid back{% endif %}</div>
+        <div class="stat-value amt-in">{{ status.total_paid|inr }}</div>
+        {% if debt.has_emi_plan %}<div class="stat-foot">{{ status.paid_installments }} of {{ debt.tenure_months }} installments</div>{% endif %}
+      </div>
+    </div>
+  </div>
+  <div class="col-sm-6 col-xl-3">
+    <div class="stat-card">
+      <span class="icon-chip chip-red"><i data-lucide="scale"></i></span>
+      <div class="stat-body">
+        <div class="stat-label">Outstanding</div>
+        <div class="stat-value">{{ status.outstanding|inr }}</div>
+        <div class="stat-foot">{% if debt.is_lent %}They owe you{% else %}You owe{% endif %}</div>
+      </div>
+    </div>
+  </div>
+  <div class="col-sm-6 col-xl-3">
+    <div class="stat-card">
+      <span class="icon-chip {% if status.state == 'Overdue' %}chip-soft-red{% else %}chip-soft-navy{% endif %}"><i data-lucide="calendar-clock"></i></span>
+      <div class="stat-body">
+        <div class="stat-label">Status</div>
+        <div class="stat-value"><span class="badge {{ status.state|emi_badge }}">{{ status.state }}</span></div>
+        {% if status.next_due_date %}<div class="stat-foot">Next: {{ status.next_amount|inr }} on {{ status.next_due_date }}</div>{% endif %}
+      </div>
+    </div>
+  </div>
 </div>
 
 {% if status.overdue_amount %}

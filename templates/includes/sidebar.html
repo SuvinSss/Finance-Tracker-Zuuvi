@@ -16,6 +16,7 @@
       <a class="nav-link {% if 'budget' in url_name %}active{% endif %}" href="{% url 'finance:budget_list' %}" title="Budgets"><i data-lucide="pie-chart"></i><span>Budgets</span></a>
       <a class="nav-link {% if 'account' in url_name %}active{% endif %}" href="{% url 'finance:account_list' %}" title="Accounts"><i data-lucide="landmark"></i><span>Accounts</span></a>
       <a class="nav-link {% if 'loan' in url_name or 'emi' in url_name %}active{% endif %}" href="{% url 'finance:loan_list' %}" title="Loans &amp; EMI"><i data-lucide="hand-coins"></i><span>Loans &amp; EMI</span></a>
+      <a class="nav-link {% if 'reminder' in url_name and scope != 'personal' %}active{% endif %}" href="{% url 'finance:reminder_list' %}?scope=business" title="Reminders"><i data-lucide="bell-ring"></i><span>Reminders</span></a>
       <a class="nav-link {% if url_name == 'reports' %}active{% endif %}" href="{% url 'finance:reports' %}" title="Reports"><i data-lucide="bar-chart-3"></i><span>Reports</span></a>
       <a class="nav-link {% if 'personal' not in url_name and 'category' in url_name %}active{% endif %}" href="{% url 'finance:category_list' %}" title="Categories"><i data-lucide="tag"></i><span>Categories</span></a>
 
@@ -25,6 +26,7 @@
       <a class="nav-link {% if 'personal_card' in url_name %}active{% endif %}" href="{% url 'finance:personal_card_list' %}" title="Credit cards"><i data-lucide="credit-card"></i><span>Credit Cards</span></a>
       <a class="nav-link {% if debt_direction == 'lent' %}active{% endif %}" href="{% url 'finance:personal_lent_list' %}" title="Money lent"><i data-lucide="arrow-up-right"></i><span>Money Lent</span></a>
       <a class="nav-link {% if debt_direction == 'borrowed' %}active{% endif %}" href="{% url 'finance:personal_borrowed_list' %}" title="Money borrowed"><i data-lucide="arrow-down-left"></i><span>Money Borrowed</span></a>
+      <a class="nav-link {% if 'reminder' in url_name and scope == 'personal' %}active{% endif %}" href="{% url 'finance:reminder_list' %}?scope=personal" title="Personal reminders"><i data-lucide="bell-ring"></i><span>Personal Reminders</span></a>
       <a class="nav-link {% if 'personal' in url_name and 'category' in url_name %}active{% endif %}" href="{% url 'finance:personal_category_list' %}" title="Personal categories"><i data-lucide="tags"></i><span>Personal Categories</span></a>
 
       <div class="nav-section">System</div>
